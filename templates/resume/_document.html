@@ -1,0 +1,114 @@
+{#
+  The resume itself, shared by the web page, the builder preview and the PDF.
+  Every style renders this same markup; the look comes from the
+  .rr-<style> rules in _styles.css. Expects the dict from utils.resume_context.
+#}
+{%- macro short_date(d, with_year=True) -%}
+    {%- if d -%}{{ d.strftime('%b') }} {{ d.day }}{% if with_year %}, {{ d.year }}{% endif %}{%- else -%}&mdash;{%- endif -%}
+{%- endmacro -%}
+
+<article class="rr-sheet rr-{{ style }}">
+    <header class="rr-head">
+        <div class="rr-id">
+            <h1 class="rr-name">{{ display_name }}</h1>
+            {% if resume_link.title %}<p class="rr-tagline">{{ resume_link.title }}</p>{% endif %}
+        </div>
+        <ul class="rr-facts">
+            {% if subtitle %}<li>{{ subtitle }}</li>{% endif %}
+            {% if owner and owner.grad_year %}<li>Class of {{ owner.grad_year }}</li>{% endif %}
+            {% if stats.first_year %}
+                <li>Racing {{ stats.first_year }}{% if stats.last_year != stats.first_year %}&ndash;{{ stats.last_year }}{% endif %}</li>
+            {% endif %}
+        </ul>
+    </header>
+
+    <dl class="rr-stats">
+        <div><dt>Regattas</dt><dd>{{ stats.total_regattas }}</dd></div>
+        <div><dt>Best finish</dt><dd>{{ best_finish or '&mdash;'|safe }}</dd></div>
+        <div><dt>Podiums</dt><dd>{{ stats.top_3_count }}</dd></div>
+        <div><dt>Top 10</dt><dd>{{ stats.top_10_count }}</dd></div>
+        <div><dt>Seasons</dt><dd>{{ stats.years_active or '&mdash;'|safe }}</dd></div>
+    </dl>
+
+    {% if bio %}
+    <section class="rr-section">
+        <h2 class="rr-h2">Profile</h2>
+        <p class="rr-bio">{{ bio }}</p>
+    </section>
+    {% endif %}
+
+    <section class="rr-section">
+        <h2 class="rr-h2">
+            Competition Record
+            <span class="rr-h2-note">by {{ resume_sorts[sort]|lower }}</span>
+        </h2>
+
+        {% if entries %}
+        <table class="rr-table">
+            <thead>
+                <tr>
+                    <th class="c-date" scope="col">Date</th>
+                    <th class="c-event" scope="col">Regatta</th>
+                    <th class="c-class" scope="col">Class</th>
+                    <th class="c-role" scope="col">Role</th>
+                    <th class="c-finish" scope="col">Finish</th>
+                </tr>
+            </thead>
+            {% for heading, rows in groups %}
+            <tbody>
+                {% if heading %}
+                <tr class="rr-group">
+                    <th colspan="5" scope="rowgroup">
+                        {{ heading }}
+                        <span>{{ rows|length }} regatta{{ '' if rows|length == 1 else 's' }}</span>
+                    </th>
+                </tr>
+                {% endif %}
+                {% for e in rows %}
+                <tr class="rr-row{% if e.place_numeric == 1 %} is-win{% elif e.is_podium %} is-podium{% endif %}">
+                    <td class="c-date">{{ short_date(e.date, with_year=(sort != 'date')) }}</td>
+                    <td class="c-event">
+                        <span class="rr-event">
+                            {%- if e.link -%}
+                                <a href="{{ e.link }}" target="_blank" rel="noopener">{{ e.regatta_name }}</a>
+                            {%- else -%}
+                                {{ e.regatta_name }}
+                            {%- endif -%}
+                        </span>
+                        {% if e.location or e.team or e.in_progress or e.is_self_reported %}
+                        <span class="rr-sub">
+                            {%- set bits = [] -%}
+                            {%- if e.location %}{% set _ = bits.append(e.location) %}{% endif -%}
+                            {%- if e.team %}{% set _ = bits.append(e.team) %}{% endif -%}
+                            {{ bits|join(' · ') }}
+                            {%- if e.in_progress %} <em class="rr-flag">Provisional</em>{% endif -%}
+                            {%- if e.is_self_reported %} <em class="rr-flag">Self-reported</em>{% endif -%}
+                        </span>
+                        {% endif %}
+                    </td>
+                    <td class="c-class">{{ e.boat_or_division or '' }}</td>
+                    <td class="c-role">{{ e.role|capitalize if e.role else '' }}</td>
+                    <td class="c-finish">
+                        <strong>{{ e.place_ordinal }}</strong>
+                        {%- if e.total_boats and not e.scoring_code %}<span class="rr-of"> of {{ e.total_boats }}</span>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            {% endfor %}
+        </table>
+        {% else %}
+        <p class="rr-empty">No results selected.</p>
+        {% endif %}
+    </section>
+
+    <footer class="rr-foot">
+        {% if has_provisional %}
+        <p><em class="rr-flag">Provisional</em> Regatta still in progress; the finish may change.</p>
+        {% endif %}
+        {% if stats.self_reported_count %}
+        <p><em class="rr-flag">Self-reported</em> Entered by the sailor, not taken from published scores.</p>
+        {% endif %}
+        <p class="rr-credit">Results compiled from published regatta scores by RegattaResume.</p>
+    </footer>
+</article>

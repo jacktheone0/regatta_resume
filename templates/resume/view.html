@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ display_name }} &middot; {{ resume_link.title or 'Sailing Resume' }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400;1,8..60,600&display=swap" rel="stylesheet">
+    <style>
+        {% include 'resume/_styles.css' %}
+
+        /* Page chrome: a sheet of paper on a desk at desktop widths, full
+           bleed on phones, nothing but the sheet when printed. */
+        html { -webkit-text-size-adjust: 100%; }
+        body {
+            margin: 0;
+            background: #e7eaee;
+            font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+        }
+
+        .rr-bar {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem 1rem;
+            padding: 0.6rem 1rem;
+            background: #fff;
+            border-bottom: 1px solid #d5dae0;
+            font-size: 14px;
+        }
+        .rr-brand { color: #17406d; font-weight: 700; text-decoration: none; }
+        .rr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+        .rr-seg-label { color: #5f6873; font-size: 13px; }
+        .rr-seg { display: inline-flex; border: 1px solid #c9d0d8; border-radius: 6px; overflow: hidden; }
+        .rr-seg a {
+            padding: 0.3rem 0.7rem;
+            color: #2b333c;
+            text-decoration: none;
+            font-size: 13px;
+            border-left: 1px solid #c9d0d8;
+        }
+        .rr-seg a:first-child { border-left: 0; }
+        .rr-seg a:hover { background: #f1f4f7; }
+        .rr-seg a[aria-current="true"] { background: #17406d; color: #fff; }
+        .rr-btn {
+            padding: 0.35rem 0.8rem;
+            border: 1px solid #c9d0d8;
+            border-radius: 6px;
+            background: #fff;
+            color: #2b333c;
+            font: inherit;
+            font-size: 13px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .rr-btn:hover { background: #f1f4f7; }
+        .rr-btn-primary { background: #17406d; border-color: #17406d; color: #fff; }
+        .rr-btn-primary:hover { background: #10304f; }
+
+        .rr-desk { padding: 2rem 1rem 3rem; }
+        .rr-desk .rr-sheet {
+            max-width: 8.5in;
+            min-height: 11in;
+            margin: 0 auto;
+            padding: 0.7in 0.75in;
+            box-shadow: 0 1px 3px rgba(16, 24, 40, 0.12), 0 8px 24px rgba(16, 24, 40, 0.08);
+        }
+        .rr-preview .rr-desk { padding: 1.25rem 0.75rem; }
+
+        @media screen and (max-width: 860px) {
+            .rr-desk .rr-sheet { padding: 2.25rem 2rem; min-height: 0; }
+        }
+        @media screen and (max-width: 640px) {
+            .rr-desk { padding: 0; }
+            .rr-desk .rr-sheet { padding: 1.5rem 16px 2rem; box-shadow: none; }
+            .rr-seg-label { display: none; }
+            .rr-seg a { padding: 0.3rem 0.55rem; }
+        }
+
+        @page { size: letter; margin: 0.6in 0.65in; }
+        @media print {
+            body { background: #fff; }
+            .rr-bar { display: none; }
+            .rr-desk { padding: 0; }
+            .rr-desk .rr-sheet { max-width: none; min-height: 0; padding: 0; box-shadow: none; }
+            .rr-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+</head>
+<body class="{{ 'rr-preview' if preview else '' }}">
+    {% if not preview %}
+    <nav class="rr-bar" aria-label="Resume options">
+        <a class="rr-brand" href="{{ url_for('index') }}">RegattaResume</a>
+        <div class="rr-controls">
+            <span class="rr-seg-label">Sort by</span>
+            <div class="rr-seg" role="group" aria-label="Sort results">
+                {% for key, label in resume_sorts.items() %}
+                <a href="{{ url_for('shared_resume', token=resume_link.token, sort=key) }}"
+                   {% if key == sort %}aria-current="true"{% endif %}>{{ label }}</a>
+                {% endfor %}
+            </div>
+            <button type="button" class="rr-btn" onclick="window.print()">Print</button>
+            {% if pdf_enabled %}
+            <a class="rr-btn rr-btn-primary"
+               href="{{ url_for('api_resume_pdf', token=resume_link.token, sort=sort) }}">Download PDF</a>
+            {% endif %}
+        </div>
+    </nav>
+    {% endif %}
+
+    <main class="rr-desk">
+        {% include 'resume/_document.html' %}
+    </main>
+</body>
+</html>

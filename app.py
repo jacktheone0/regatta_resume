@@ -9,10 +9,10 @@ from models import (db, User, Sailor, Regatta, Result, ResumeLink, SailorName,
 from forms import (LoginForm, RegisterForm, ClaimProfileForm, AccountForm,
                    ManualResultForm)
 from utils import (generate_pdf, calculate_stats, get_performance_trends,
-                   resolve_resume_entries, collect_user_entries,
-                   stats_from_entries, resume_display_name, resume_subtitle,
-                   parse_result_key, KIND_CLUBSPOT, KIND_HS, KIND_COLLEGE,
-                   KIND_MANUAL)
+                   collect_user_entries, resume_display_name,
+                   parse_result_key, resume_context, clean_resume_style,
+                   clean_resume_sort, RESUME_STYLES, RESUME_SORTS,
+                   KIND_CLUBSPOT, KIND_HS, KIND_COLLEGE, KIND_MANUAL)
 from mailer import send_verification_email, send_claim_notification
 import stats as sailing_stats
 import click
@@ -341,9 +341,47 @@ def resume_builder():
                          grouped=grouped,
                          total_entries=total,
                          section_order=[KIND_CLUBSPOT, KIND_HS, KIND_COLLEGE, KIND_MANUAL],
+                         resume_styles=RESUME_STYLES,
+                         resume_sorts=RESUME_SORTS,
                          existing_links=ResumeLink.query.filter_by(
                              user_id=current_user.id
                          ).order_by(desc(ResumeLink.created_at)).all())
+
+
+@app.route('/resume-builder/preview', methods=['POST'])
+@login_required
+def resume_builder_preview():
+    """
+    Render the builder's current settings without saving a ResumeLink.
+
+    The builder posts its form into an iframe here. The stand-in object
+    carries only the attributes resume_context reads; a real ResumeLink with
+    `user` set would be cascaded into the session through the User backref.
+    """
+    from types import SimpleNamespace
+
+    owned = {e.key for group in collect_user_entries(current_user).values()
+             for e in group}
+    selected = [k for k in request.form.getlist('selected_result_ids') if k in owned]
+    primary = current_user.primary_claim
+    sailor = db.session.get(Sailor, primary.sailor_id) if primary and primary.sailor_id else None
+
+    stand_in = SimpleNamespace(
+        user_id=current_user.id,
+        user=current_user._get_current_object(),
+        sailor_id=sailor.id if sailor else None,
+        sailor=sailor,
+        token=None,
+        title=(request.form.get('title') or 'Sailing Resume')[:200],
+        custom_bio=request.form.get('custom_bio'),
+        # An empty selection means "everything" to the resolver; an empty
+        # preview should show an empty resume instead.
+        selected_result_ids=selected or ['none:0'],
+        template_style=clean_resume_style(request.form.get('template_style')),
+        sort_order=clean_resume_sort(request.form.get('sort_order')),
+    )
+    return render_template('resume/view.html', preview=True,
+                           **resume_context(stand_in))
 
 
 @app.route('/sailor/<int:sailor_id>/resume-builder')
@@ -423,21 +461,12 @@ def shared_resume(token):
     resume_link.access_count += 1
     db.session.commit()
 
-    entries = resolve_resume_entries(resume_link)
-
-    # Guard the template name: it comes from stored data, and an unexpected
-    # value would otherwise be a path into render_template.
-    style = resume_link.template_style if resume_link.template_style in (
-        'modern', 'classic', 'minimal') else 'modern'
-
-    return render_template(f'resume_{style}.html',
-                         sailor=resume_link.sailor,
-                         owner=resume_link.user,
-                         display_name=resume_display_name(resume_link),
-                         subtitle=resume_subtitle(resume_link),
-                         resume_link=resume_link,
-                         entries=entries,
-                         stats=stats_from_entries(entries))
+    # ?sort= lets a viewer re-order without changing the owner's saved
+    # default; resume_context validates it.
+    return render_template('resume/view.html',
+                           preview=False,
+                           pdf_enabled=app.config['ENABLE_PDF_EXPORT'],
+                           **resume_context(resume_link, sort=request.args.get('sort')))
 
 
 @app.route('/admin')
@@ -711,9 +740,6 @@ def api_create_resume_link():
     if requested and not selected:
         return jsonify({'error': 'None of those results belong to you.'}), 403
 
-    style = data.get('template_style', 'modern')
-    if style not in ('modern', 'classic', 'minimal'):
-        style = 'modern'
 
     primary = current_user.primary_claim
 
@@ -726,7 +752,8 @@ def api_create_resume_link():
         title=(data.get('title') or 'Sailing Resume')[:200],
         custom_bio=data.get('custom_bio'),
         selected_result_ids=selected,
-        template_style=style
+        template_style=clean_resume_style(data.get('template_style')),
+        sort_order=clean_resume_sort(data.get('sort_order'))
     )
 
     db.session.add(resume_link)
@@ -751,7 +778,7 @@ def api_resume_pdf(token):
     resume_link = ResumeLink.query.filter_by(token=token).first_or_404()
 
     # Generate PDF
-    pdf_path = generate_pdf(resume_link)
+    pdf_path = generate_pdf(resume_link, sort=request.args.get('sort'))
 
     # resume_link.sailor is now nullable (HS/college-only sailors have no
     # ClubSpot row), so the filename comes from the resolved display name.

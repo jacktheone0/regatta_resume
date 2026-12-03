@@ -9,7 +9,7 @@ RegattaResume pulls results data from **scores.hssailing.org** and **scores.coll
 ### For Sailors
 - **Search**: Find your profile by name across both HS and college databases
 - **Sailor Profile**: See all your regatta results, placements, and statistics in one place
-- **Resume Builder**: Choose which results to feature, add a custom bio, and pick a template style (Modern, Classic, or Minimal)
+- **Resume Builder**: Choose which results to feature, add a custom bio, pick a style (Classic, Modern, Minimal or Executive) and a default order (date, best result, class or name), with a live preview
 - **Shareable Links**: Generate a public URL for your resume to send to coaches or colleges
 - **PDF Export**: Download your resume as a PDF
 
@@ -159,8 +159,8 @@ regatta_resume/
 │   ├── sailor_name_profile.html
 │   ├── coach_view.html
 │   ├── resume_builder.html
-│   ├── resume_modern.html / resume_classic.html / resume_minimal.html
-│   ├── resume_*_pdf.html   # PDF variants of each resume template
+│   ├── resume/             # Shared resume: _document.html + _styles.css (all styles),
+│   │                       #   view.html (web page/preview) and pdf.html (WeasyPrint)
 │   ├── admin.html          # Scraper control panel
 │   ├── searchbar.html      # Google Custom Search embed
 │   └── ...
@@ -181,7 +181,7 @@ regatta_resume/
 | GET | `/sailor/<id>` | Sailor profile (ClubSpot data) |
 | GET | `/sailor-name/<id>` | Sailor profile (HS/College data) |
 | GET | `/coach-view/<id>` | Coach analytics view |
-| GET | `/resume/<token>` | View shared resume |
+| GET | `/resume/<token>` | View shared resume (`?sort=date\|best\|class\|name`) |
 | GET | `/searchbar` | Google Custom Search page |
 
 ### Authenticated
@@ -200,6 +200,7 @@ regatta_resume/
 | GET/POST | `/account/results/<id>/edit` | Edit an added result |
 | POST | `/account/results/<id>/delete` | Delete an added result |
 | GET | `/resume-builder` | Resume builder (all claimed profiles + added results) |
+| POST | `/resume-builder/preview` | Render unsaved builder settings (iframe preview) |
 | GET | `/sailor/<id>/resume-builder` | Legacy builder URL; redirects |
 
 ### Admin only
@@ -223,7 +224,7 @@ flask make-admin you@example.com
 | GET | `/api/sailors/<id>/stats` | Sailor statistics |
 | GET | `/api/sailors/<id>/results` | All sailor results |
 | POST | `/api/resume-link/create` | Create shareable resume link |
-| GET | `/api/resume-link/<token>/pdf` | Download resume as PDF |
+| GET | `/api/resume-link/<token>/pdf` | Download resume as PDF (optional `?sort=`) |
 | POST | `/api/scraper/run` | Run ClubSpot scraper |
 | POST | `/api/scraper/stop` | Stop running scraper |
 | POST | `/api/scraper/scrape-schools` | Step 1: Scrape school listings |
