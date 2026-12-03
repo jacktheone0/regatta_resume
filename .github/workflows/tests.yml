@@ -2,24 +2,26 @@ name: Tests
 
 on:
   push:
+  pull_request:
 
 jobs:
-  probe:
+  pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: How do the score sites answer for missing and existing sailors
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
         run: |
-          for u in \
-            https://scores.hssailing.org/sailors/zzz-no-such-sailor-qqq/ \
-            https://scores.collegesailing.org/sailors/zzz-no-such-sailor-qqq/ \
-            https://scores.collegesailing.org/sailors/cole-perra/ \
-            https://scores.hssailing.org/sailors/cole-perra/ \
-            https://scores.hssailing.org/sailors/zzz-no-such-sailor-qqq \
-            https://scores.collegesailing.org/schools/zzz-no-such-school/f26/roster/ ; do
-            code=$(curl -s -o body.txt -m 30 -D headers.txt -w "%{http_code} type=%{content_type} bytes=%{size_download} redirects=%{num_redirects}" "$u")
-            echo "PROBE $code $u"
-            grep -i "^server:\|^x-amz\|^x-cache\|^location:\|^via:" headers.txt | tr -d '\r' | sed 's/^/PROBE   hdr /'
-            echo "PROBE   body: $(head -c 160 body.txt | tr '\n' ' ')"
-            echo "PROBE   participation tables: $(grep -c 'participation-table' body.txt)"
-          done
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run tests
+        env:
+          SCRAPER_ENABLED: 'false'
+        run: python -m pytest -q
