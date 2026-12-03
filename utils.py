@@ -80,6 +80,15 @@ class ResumeEntry:
         return str(self.place_numeric)
 
     @property
+    def place_ordinal(self):
+        """"2nd" for the finish column; the fleet size is printed beside it."""
+        if self.scoring_code:
+            return self.scoring_code
+        if self.place_numeric is None:
+            return '--'
+        return format_placement(self.place_numeric)
+
+    @property
     def year(self):
         return self.date.year if self.date else None
 
@@ -338,6 +347,114 @@ def stats_from_entries(entries):
     }
 
 
+# ============================================================================
+# RESUME PRESENTATION
+#
+# Styles and sort orders are both stored on ResumeLink and both arrive from
+# the client, so each is validated against these dicts before it reaches a
+# template name or a sort key.
+# ============================================================================
+
+RESUME_STYLES = {
+    'classic': 'Classic',
+    'modern': 'Modern',
+    'minimal': 'Minimal',
+    'executive': 'Executive',
+}
+DEFAULT_RESUME_STYLE = 'modern'
+
+RESUME_SORTS = {
+    'date': 'Date',
+    'best': 'Best result',
+    'class': 'Class',
+    'name': 'Name',
+}
+DEFAULT_RESUME_SORT = 'date'
+
+
+def clean_resume_style(value):
+    return value if value in RESUME_STYLES else DEFAULT_RESUME_STYLE
+
+
+def clean_resume_sort(value):
+    return value if value in RESUME_SORTS else DEFAULT_RESUME_SORT
+
+
+def _newest_first_key(e):
+    return (e.date is not None, e.date or datetime.min.date())
+
+
+def group_resume_entries(entries, sort):
+    """
+    Order resume entries and split them into headed sections.
+
+    Returns a list of (heading, entries) pairs; heading is None for the flat
+    orders. Date groups by season so a long history reads like a CV; class
+    groups by boat/division with the most-sailed class first.
+    """
+    sort = clean_resume_sort(sort)
+    newest = sorted(entries, key=_newest_first_key, reverse=True)
+
+    if sort == 'best':
+        # Stable sorts: newest first within equal finishes, and among equal
+        # places the bigger fleet ranks higher. Unplaced rows (DNF, no
+        # result yet) go last.
+        ranked = sorted(newest, key=lambda e: (
+            e.place_numeric is None,
+            e.place_numeric or 0,
+            -(e.total_boats or 0),
+        ))
+        return [(None, ranked)]
+
+    if sort == 'name':
+        return [(None, sorted(newest, key=lambda e: (e.regatta_name or '').casefold()))]
+
+    groups = {}
+    for e in newest:
+        if sort == 'class':
+            label = (e.boat_or_division or '').strip() or 'Other'
+        else:
+            label = str(e.year) if e.year else 'Undated'
+        groups.setdefault(label, []).append(e)
+
+    if sort == 'class':
+        order = sorted(groups, key=lambda k: (k == 'Other', -len(groups[k]), k.casefold()))
+    else:
+        # Already newest-first, so insertion order is season order
+        order = list(groups)
+    return [(label, groups[label]) for label in order]
+
+
+def resume_context(resume_link, sort=None, style=None):
+    """
+    Template variables shared by the web page, the builder preview and the
+    PDF, so the three cannot drift apart.
+
+    `resume_link` only needs ResumeLink's attributes: the builder preview
+    passes an unsaved stand-in rather than a model instance.
+    """
+    entries = resolve_resume_entries(resume_link)
+    sort = clean_resume_sort(sort or getattr(resume_link, 'sort_order', None))
+    stats = stats_from_entries(entries)
+    return {
+        'sailor': resume_link.sailor,
+        'owner': resume_link.user,
+        'display_name': resume_display_name(resume_link),
+        'subtitle': resume_subtitle(resume_link),
+        'resume_link': resume_link,
+        'bio': resume_link.custom_bio or (resume_link.sailor.bio if resume_link.sailor else None),
+        'entries': entries,
+        'groups': group_resume_entries(entries, sort),
+        'stats': stats,
+        'best_finish': format_placement(stats['best_finish']) if stats['best_finish'] else None,
+        'has_provisional': any(e.in_progress for e in entries),
+        'sort': sort,
+        'style': clean_resume_style(style or resume_link.template_style),
+        'resume_sorts': RESUME_SORTS,
+        'resume_styles': RESUME_STYLES,
+    }
+
+
 def calculate_stats(sailor):
     """
     Comprehensive statistics for a sailor: ClubSpot results plus HS/College
@@ -376,12 +493,13 @@ def calculate_consistency(placements):
     return round(std_dev, 2)
 
 
-def generate_pdf(resume_link):
+def generate_pdf(resume_link, sort=None):
     """
     Generate PDF from resume link
 
     Args:
         resume_link: ResumeLink object
+        sort: optional override of the link's saved sort order
 
     Returns:
         str: Path to generated PDF file
@@ -390,19 +508,9 @@ def generate_pdf(resume_link):
     from weasyprint import HTML
     import tempfile
 
-    entries = resolve_resume_entries(resume_link)
-
-    # Render HTML template
-    html_content = render_template(
-        f'resume_{resume_link.template_style}_pdf.html',
-        sailor=resume_link.sailor,
-        owner=resume_link.user,
-        display_name=resume_display_name(resume_link),
-        subtitle=resume_subtitle(resume_link),
-        resume_link=resume_link,
-        entries=entries,
-        stats=stats_from_entries(entries)
-    )
+    # Same document partial as the web page; only the page chrome differs
+    html_content = render_template('resume/pdf.html',
+                                   **resume_context(resume_link, sort=sort))
 
     # Generate PDF
     pdf_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')

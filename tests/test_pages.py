@@ -102,7 +102,7 @@ def test_shared_resume_tolerates_rows_without_a_place(client, db):
     assert page.status_code == 200
     html = page.get_data(as_text=True)
     assert 'DNF' in html
-    assert '2/18' in html          # ClubSpot place shown out of its fleet
+    assert '<strong>2nd</strong><span class="rr-of"> of 18</span>' in html  # out of its fleet
 
 
 def test_index_and_search(client, db):

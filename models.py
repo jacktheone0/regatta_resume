@@ -475,7 +475,8 @@ class ResumeLink(db.Model):
     # Qualified result keys, e.g. ["clubspot:1203", "hs:88471", "manual:14"].
     # Bare ints are legacy ClubSpot `Result.id`s and still resolve.
     selected_result_ids = db.Column(db.JSON)
-    template_style = db.Column(db.String(50), default='modern')  # 'modern', 'classic', 'minimal'
+    template_style = db.Column(db.String(50), default='modern')  # key of utils.RESUME_STYLES
+    sort_order = db.Column(db.String(20), default='date')        # key of utils.RESUME_SORTS
 
     # Metadata
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
