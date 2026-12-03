@@ -1,0 +1,399 @@
+/*
+ * Resume document styles, inlined into both the web page and the PDF.
+ * WeasyPrint renders the PDF, so layout sticks to tables, flexbox and custom
+ * properties -- no grid, no :has(), no container queries.
+ *
+ * Each style is a set of tokens on .rr-<style> plus a few structural
+ * overrides further down. Base rules use only the tokens.
+ */
+
+.rr-sheet {
+    --rr-font-body: "Inter", "Helvetica Neue", Arial, sans-serif;
+    --rr-font-head: var(--rr-font-body);
+    --rr-ink: #1b1f24;
+    --rr-muted: #5f6873;
+    --rr-faint: #8a939d;
+    --rr-rule: #d9dee3;
+    --rr-hair: #eceff2;
+    --rr-accent: #1b1f24;
+    --rr-accent-soft: #f2f4f6;
+    --rr-win: #9a6b12;
+    --rr-paper: #ffffff;
+
+    background: var(--rr-paper);
+    color: var(--rr-ink);
+    font-family: var(--rr-font-body);
+    font-size: 10.5pt;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+}
+
+.rr-sheet *, .rr-sheet *::before, .rr-sheet *::after { box-sizing: border-box; }
+.rr-sheet a { color: inherit; text-decoration: none; }
+.rr-sheet a:hover { text-decoration: underline; }
+
+/* ---- Header ------------------------------------------------------------ */
+
+.rr-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 0.5rem 2rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 2px solid var(--rr-accent);
+}
+.rr-id { flex: 1 1 22rem; min-width: 0; }
+.rr-facts { flex: 0 0 auto; }
+
+.rr-name {
+    margin: 0;
+    font-family: var(--rr-font-head);
+    font-size: 26pt;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    color: var(--rr-accent);
+}
+
+.rr-tagline {
+    margin: 0.35rem 0 0;
+    font-size: 9pt;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--rr-muted);
+}
+
+.rr-facts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    text-align: right;
+    font-size: 9.5pt;
+    color: var(--rr-muted);
+}
+.rr-facts li { margin: 0.1rem 0; }
+
+/* ---- Summary stats ----------------------------------------------------- */
+
+.rr-stats {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 0 1.5rem;
+    border: 1px solid var(--rr-rule);
+}
+.rr-stats > div {
+    flex: 1 1 0;
+    min-width: 5.5rem;
+    padding: 0.6rem 0.75rem;
+    border-left: 1px solid var(--rr-rule);
+    text-align: center;
+}
+.rr-stats > div:first-child { border-left: 0; }
+.rr-stats dt {
+    font-size: 7.5pt;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--rr-faint);
+}
+.rr-stats dd {
+    margin: 0.15rem 0 0;
+    font-family: var(--rr-font-head);
+    font-size: 15pt;
+    font-weight: 700;
+    color: var(--rr-accent);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- Sections ---------------------------------------------------------- */
+
+.rr-section { margin-bottom: 1.5rem; }
+
+.rr-h2 {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin: 0 0 0.6rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid var(--rr-rule);
+    font-family: var(--rr-font-head);
+    font-size: 10pt;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--rr-accent);
+}
+.rr-h2-note {
+    font-family: var(--rr-font-body);
+    font-size: 8pt;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    text-transform: none;
+    color: var(--rr-faint);
+}
+
+.rr-bio { margin: 0; max-width: 46em; }
+.rr-empty { color: var(--rr-muted); }
+
+/* ---- Results table ----------------------------------------------------- */
+
+.rr-table {
+    width: 100%;
+    table-layout: fixed;   /* honour the column widths; Regatta takes the rest */
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.rr-table thead th {
+    padding: 0 0.5rem 0.35rem;
+    font-size: 7.5pt;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: left;
+    color: var(--rr-faint);
+    border-bottom: 1px solid var(--rr-rule);
+}
+
+.rr-table td {
+    padding: 0.38rem 0.5rem;
+    vertical-align: top;
+    border-bottom: 1px solid var(--rr-hair);
+}
+.rr-table th:first-child, .rr-table td:first-child { padding-left: 0; }
+.rr-table th:last-child, .rr-table td:last-child { padding-right: 0; }
+
+.rr-row { page-break-inside: avoid; break-inside: avoid; }
+
+.rr-group th {
+    padding: 0.9rem 0 0.3rem;
+    text-align: left;
+    font-family: var(--rr-font-head);
+    font-size: 10pt;
+    font-weight: 700;
+    color: var(--rr-ink);
+    border-bottom: 1px solid var(--rr-rule);
+}
+.rr-group span {
+    margin-left: 0.5rem;
+    font-family: var(--rr-font-body);
+    font-size: 8pt;
+    font-weight: 400;
+    color: var(--rr-faint);
+}
+.rr-table tbody:first-of-type .rr-group th { padding-top: 0.5rem; }
+
+.c-date   { width: 6.25rem; white-space: nowrap; color: var(--rr-muted); }
+.c-class  { width: 5.5rem; color: var(--rr-muted); overflow-wrap: anywhere; }
+.c-role   { width: 4.5rem; color: var(--rr-muted); }
+.c-finish { width: 5.75rem; text-align: right !important; white-space: nowrap; }
+
+.rr-event { font-weight: 600; }
+.rr-sub {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 8.5pt;
+    color: var(--rr-muted);
+}
+.rr-flag {
+    display: inline-block;
+    margin-left: 0.25rem;
+    padding: 0 0.35rem;
+    font-size: 7pt;
+    font-style: normal;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--rr-muted);
+    border: 1px solid var(--rr-rule);
+    border-radius: 3px;
+}
+.rr-foot .rr-flag { margin: 0 0.35rem 0 0; }
+
+.c-finish strong { font-size: 11pt; font-weight: 700; }
+.rr-of { font-size: 8.5pt; color: var(--rr-faint); }
+.is-podium .c-finish strong { color: var(--rr-accent); }
+.is-win .c-finish strong { color: var(--rr-win); }
+
+/* ---- Footer ------------------------------------------------------------ */
+
+.rr-foot {
+    margin-top: 1.5rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--rr-hair);
+    font-size: 8pt;
+    color: var(--rr-faint);
+}
+.rr-foot p { margin: 0.2rem 0; }
+
+/* ======================================================================== */
+/* Styles                                                                   */
+/* ======================================================================== */
+
+/* Classic: serif, centred letterhead, double rule. */
+.rr-classic {
+    --rr-font-body: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --rr-font-head: var(--rr-font-body);
+    --rr-ink: #1a1a1a;
+    --rr-accent: #1a1a1a;
+    --rr-rule: #bdbdbd;
+    --rr-hair: #e6e6e6;
+    font-size: 11pt;
+}
+.rr-classic .rr-head {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    border-bottom: 3px double var(--rr-accent);
+}
+.rr-classic .rr-name {
+    font-weight: 600;
+    font-size: 24pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.rr-classic .rr-tagline { font-weight: 400; font-style: italic; letter-spacing: 0.04em; text-transform: none; font-size: 10.5pt; }
+.rr-classic .rr-id { flex: 0 0 auto; }   /* column direction: a basis here would be a height */
+.rr-classic .rr-facts { text-align: center; }
+.rr-classic .rr-facts li { display: inline; }
+.rr-classic .rr-facts li + li::before { content: "\00B7"; margin: 0 0.5rem; }
+.rr-classic .rr-stats { border-width: 1px 0; }
+.rr-classic .rr-stats dt { font-family: var(--rr-font-body); letter-spacing: 0.08em; }
+.rr-classic .rr-h2 { justify-content: center; gap: 0.75rem; border-bottom: 0; font-weight: 600; letter-spacing: 0.2em; }
+.rr-classic .rr-h2::before,
+.rr-classic .rr-h2::after { content: ""; flex: 1; border-top: 1px solid var(--rr-rule); align-self: center; }
+.rr-classic .rr-h2-note { display: none; }
+.rr-classic .rr-bio { margin: 0 auto; text-align: center; font-style: italic; }
+.rr-classic .rr-group th { font-style: italic; font-weight: 600; }
+
+/* Modern: navy accent, tinted stat tiles, accent bar on the header. */
+.rr-modern {
+    --rr-ink: #17212b;
+    --rr-muted: #56616d;
+    --rr-accent: #17406d;
+    --rr-accent-soft: #eef3f8;
+    --rr-rule: #d5dde6;
+    --rr-hair: #e9eef3;
+}
+.rr-modern .rr-head {
+    border-bottom: 0;
+    padding: 0 0 0 1rem;
+    border-left: 5px solid var(--rr-accent);
+}
+.rr-modern .rr-stats { border: 0; gap: 0.5rem; }
+.rr-modern .rr-stats > div { border: 0; border-radius: 6px; background: var(--rr-accent-soft); }
+.rr-modern .rr-h2 { border-bottom: 2px solid var(--rr-accent); }
+.rr-modern .rr-group th { color: var(--rr-accent); border-bottom-color: var(--rr-accent-soft); }
+.rr-modern .is-podium .c-finish strong,
+.rr-modern .is-win .c-finish strong {
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    background: var(--rr-accent-soft);
+}
+
+/* Minimal: greyscale, light weights, no boxes. */
+.rr-minimal {
+    --rr-ink: #222;
+    --rr-muted: #6b6b6b;
+    --rr-faint: #9a9a9a;
+    --rr-accent: #222;
+    --rr-rule: #e4e4e4;
+    --rr-hair: #f0f0f0;
+    --rr-win: #222;
+}
+.rr-minimal .rr-head { border-bottom: 1px solid var(--rr-rule); padding-bottom: 1.25rem; margin-bottom: 1.5rem; }
+.rr-minimal .rr-name { font-weight: 300; font-size: 28pt; letter-spacing: -0.02em; }
+.rr-minimal .rr-tagline { font-weight: 500; color: var(--rr-faint); }
+.rr-minimal .rr-stats { border: 0; justify-content: flex-start; }
+.rr-minimal .rr-stats > div { flex: 0 1 auto; border: 0; padding: 0 2rem 0 0; text-align: left; }
+.rr-minimal .rr-stats dd { font-weight: 300; font-size: 16pt; }
+.rr-minimal .rr-h2 { border-bottom: 0; font-weight: 600; font-size: 8pt; color: var(--rr-faint); }
+.rr-minimal .rr-table td { border-bottom: 0; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+.rr-minimal .rr-table thead th { border-bottom: 0; }
+.rr-minimal .rr-group th { border-bottom: 0; font-weight: 600; }
+.rr-minimal .rr-event { font-weight: 500; }
+
+/* Executive: dark letterhead band, brass rule, striped table. */
+.rr-executive {
+    --rr-font-head: "Source Serif 4", Georgia, serif;
+    --rr-ink: #1c2430;
+    --rr-muted: #5a6474;
+    --rr-accent: #1c2a3d;
+    --rr-brass: #a8834a;
+    --rr-accent-soft: #f4f1ea;
+    --rr-rule: #d8d2c4;
+    --rr-hair: #ece7dc;
+    --rr-win: #8a6326;
+}
+.rr-executive .rr-head {
+    margin: 0 0 1.25rem;
+    padding: 1.25rem 1.5rem;
+    background: var(--rr-accent);
+    color: #fff;
+    border-bottom: 4px solid var(--rr-brass);
+}
+.rr-executive .rr-name { color: #fff; font-weight: 600; }
+.rr-executive .rr-tagline { color: #d9c7a5; }
+.rr-executive .rr-facts { color: #c9d1dc; }
+.rr-executive .rr-stats { border-color: var(--rr-rule); background: var(--rr-accent-soft); }
+.rr-executive .rr-stats > div { border-color: var(--rr-rule); }
+.rr-executive .rr-h2 { border-bottom: 2px solid var(--rr-brass); }
+.rr-executive .rr-table thead th { background: var(--rr-accent); color: #fff; padding-top: 0.35rem; border-bottom: 0; }
+.rr-executive .rr-table thead th:first-child { padding-left: 0.5rem; }
+.rr-executive .rr-table thead th:last-child { padding-right: 0.5rem; }
+.rr-executive .rr-table td:first-child { padding-left: 0.5rem; }
+.rr-executive .rr-table td:last-child { padding-right: 0.5rem; }
+.rr-executive .rr-row:nth-child(even) td { background: var(--rr-accent-soft); }
+.rr-executive .rr-group th { padding-left: 0.5rem; color: var(--rr-accent); border-bottom: 1px solid var(--rr-brass); }
+
+/* ======================================================================== */
+/* Narrow screens: the table becomes stacked rows. Never applies to the PDF */
+/* (its page is wider than the breakpoint).                                 */
+/* ======================================================================== */
+
+@media screen and (max-width: 640px) {
+    .rr-sheet { font-size: 10pt; }
+    .rr-name { font-size: 20pt; }
+    .rr-classic .rr-name { font-size: 18pt; }
+    .rr-minimal .rr-name { font-size: 22pt; }
+    .rr-head { flex-direction: column; align-items: flex-start; }
+    .rr-id { flex: 0 0 auto; }
+    .rr-facts { text-align: left; }
+    .rr-classic .rr-head { align-items: center; }
+    .rr-classic .rr-facts { text-align: center; }
+
+    .rr-stats > div { flex: 1 1 30%; border-left: 0; border-top: 1px solid var(--rr-rule); }
+    .rr-stats > div:nth-child(-n+3) { border-top: 0; }
+    .rr-stats dd { font-size: 13pt; }
+    .rr-modern .rr-stats > div, .rr-minimal .rr-stats > div { border-top: 0; }
+    .rr-minimal .rr-stats > div { flex: 0 1 auto; padding-right: 1.25rem; }
+
+    .rr-table, .rr-table tbody { display: block; }
+    .rr-table thead { display: none; }
+    .rr-table tr.rr-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        padding: 0.55rem 0;
+        border-bottom: 1px solid var(--rr-hair);
+    }
+    .rr-table tr.rr-group { display: block; }
+    .rr-table tr.rr-group th { display: block; }
+    .rr-table td { display: block; padding: 0 !important; border: 0; background: none !important; }
+    /* Event + finish fill the first line exactly, so the meta cells wrap */
+    .rr-table .c-event { order: 1; flex: 1 1 calc(100% - 5.5rem); min-width: 0; padding-right: 0.75rem !important; }
+    .rr-table .c-finish { order: 2; flex: 0 0 5.5rem; width: auto; }
+    .rr-table .c-date, .rr-table .c-class, .rr-table .c-role {
+        order: 3;
+        width: auto;
+        margin-top: 0.15rem;
+        font-size: 8.5pt;
+    }
+    .rr-table .c-class:not(:empty)::before,
+    .rr-table .c-role:not(:empty)::before { content: "\00B7"; margin: 0 0.4rem; }
+    .rr-executive .rr-row:nth-child(even) { background: var(--rr-accent-soft); }
+    .rr-executive .rr-table tr.rr-row { padding-left: 0.5rem; padding-right: 0.5rem; }
+}

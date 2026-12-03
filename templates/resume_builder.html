@@ -64,12 +64,30 @@
                     </div>
 
                     <div class="mb-3">
-                        <label for="templateStyle" class="form-label">Template Style</label>
-                        <select class="form-select" id="templateStyle">
-                            <option value="modern">Modern</option>
-                            <option value="classic">Classic</option>
-                            <option value="minimal">Minimal</option>
+                        <span class="form-label d-block">Style</span>
+                        <div class="style-grid" role="radiogroup" aria-label="Resume style">
+                            {% for key, label in resume_styles.items() %}
+                            <label class="style-card">
+                                <input type="radio" name="templateStyle" value="{{ key }}"
+                                       {% if key == 'modern' %}checked{% endif %}>
+                                <span class="style-thumb thumb-{{ key }}" aria-hidden="true">
+                                    <i class="t-head"></i><i class="t-stats"></i>
+                                    <i class="t-line"></i><i class="t-line"></i><i class="t-line t-short"></i>
+                                </span>
+                                <span class="style-name">{{ label }}</span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="sortOrder" class="form-label">Order results by</label>
+                        <select class="form-select" id="sortOrder">
+                            {% for key, label in resume_sorts.items() %}
+                            <option value="{{ key }}">{{ label }}{% if key == 'date' %} (grouped by season){% elif key == 'class' %} (grouped by boat){% endif %}</option>
+                            {% endfor %}
                         </select>
+                        <div class="form-text">Viewers can re-sort the shared page; this is the order they see first and the one the PDF uses.</div>
                     </div>
                 </div>
             </div>
@@ -94,6 +112,9 @@
             </div>
 
             <div class="d-grid gap-2">
+                <button class="btn btn-lg btn-outline-secondary" onclick="openPreview()">
+                    Preview
+                </button>
                 <button class="btn btn-lg btn-success" onclick="createShareableLink()">
                     Create Shareable Link
                 </button>
@@ -197,7 +218,60 @@
     </div>
 </div>
 
+<!-- Preview Modal: the builder settings are posted into this iframe -->
+<div class="modal fade" id="previewModal" tabindex="-1" aria-labelledby="previewTitle">
+    <div class="modal-dialog modal-xl modal-fullscreen-lg-down">
+        <div class="modal-content">
+            <div class="modal-header py-2 flex-wrap gap-2">
+                <h5 class="modal-title me-auto" id="previewTitle">Preview</h5>
+                <select class="form-select form-select-sm w-auto" id="previewStyle" aria-label="Style">
+                    {% for key, label in resume_styles.items() %}
+                    <option value="{{ key }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <select class="form-select form-select-sm w-auto" id="previewSort" aria-label="Order results by">
+                    {% for key, label in resume_sorts.items() %}
+                    <option value="{{ key }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <iframe name="previewFrame" id="previewFrame" title="Resume preview"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+
 <style>
+#previewFrame { display: block; width: 100%; height: 80vh; border: 0; background: #e7eaee; }
+.modal-fullscreen-lg-down .modal-body { display: flex; }
+@media (max-width: 991.98px) { #previewFrame { height: auto; flex: 1; } }
+
+.style-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }
+.style-card { position: relative; cursor: pointer; margin: 0; }
+.style-card input { position: absolute; opacity: 0; }
+.style-thumb {
+    display: block; height: 78px; padding: 8px; border: 2px solid #dee2e6;
+    border-radius: 6px; background: #fff; overflow: hidden;
+}
+.style-card input:checked + .style-thumb { border-color: #0d6efd; box-shadow: 0 0 0 3px rgba(13, 110, 253, .15); }
+.style-card input:focus-visible + .style-thumb { outline: 2px solid #0d6efd; outline-offset: 2px; }
+.style-name { display: block; text-align: center; font-size: 0.85rem; margin-top: 0.25rem; }
+.style-thumb i { display: block; height: 4px; margin-bottom: 5px; background: #ced4da; border-radius: 1px; }
+.style-thumb .t-head { height: 12px; width: 60%; background: #343a40; margin-bottom: 6px; }
+.style-thumb .t-stats { height: 8px; background: #f1f3f5; border: 1px solid #dee2e6; }
+.style-thumb .t-short { width: 55%; }
+.thumb-classic .t-head { margin-left: auto; margin-right: auto; width: 55%; background: #212529; }
+.thumb-classic .t-stats { border-width: 1px 0; background: none; }
+.thumb-modern .t-head { background: #17406d; box-shadow: -6px 0 0 #17406d; margin-left: 6px; }
+.thumb-modern .t-stats { background: #e3ecf5; border: 0; }
+.thumb-minimal .t-head { height: 9px; width: 50%; background: #adb5bd; }
+.thumb-minimal .t-stats { background: none; border: 0; border-top: 1px dotted #ced4da; }
+.thumb-minimal i { background: #e9ecef; }
+.thumb-executive .t-head { width: auto; margin: -8px -8px 6px; height: 18px; background: #1c2a3d; border-bottom: 3px solid #a8834a; }
+.thumb-executive .t-stats { background: #f4f1ea; border-color: #d8d2c4; }
+
 .results-checklist { max-height: 420px; overflow-y: auto; }
 .result-item { padding: 0.75rem 1rem; border-bottom: 1px solid #eee; margin-bottom: 0; }
 .result-item:last-child { border-bottom: none; }
@@ -245,9 +319,57 @@ function payload() {
         title: document.getElementById('resumeTitle').value,
         custom_bio: document.getElementById('customBio').value,
         selected_result_ids: getSelectedResults(),
-        template_style: document.getElementById('templateStyle').value
+        template_style: selectedStyle(),
+        sort_order: document.getElementById('sortOrder').value
     };
 }
+
+function selectedStyle() {
+    return document.querySelector('input[name="templateStyle"]:checked').value;
+}
+
+// A real form post rather than fetch: the preview is a whole page, and
+// posting into the iframe puts no URL-length limit on the selection.
+function submitPreview() {
+    const data = payload();
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '{{ url_for("resume_builder_preview") }}';
+    form.target = 'previewFrame';
+    form.hidden = true;
+    const add = (name, value) => {
+        const input = document.createElement('input');
+        input.name = name;
+        input.value = value;
+        form.appendChild(input);
+    };
+    add('title', data.title);
+    add('custom_bio', data.custom_bio);
+    add('template_style', data.template_style);
+    add('sort_order', data.sort_order);
+    data.selected_result_ids.forEach(k => add('selected_result_ids', k));
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
+}
+
+function openPreview() {
+    document.getElementById('previewStyle').value = selectedStyle();
+    document.getElementById('previewSort').value = document.getElementById('sortOrder').value;
+    submitPreview();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('previewModal')).show();
+}
+
+// The preview's pickers write back to the settings panel, so what you
+// preview is what gets published.
+document.getElementById('previewStyle').addEventListener('change', e => {
+    document.querySelector('input[name="templateStyle"][value="' + e.target.value + '"]').checked = true;
+    submitPreview();
+});
+document.getElementById('previewSort').addEventListener('change', e => {
+    document.getElementById('sortOrder').value = e.target.value;
+    submitPreview();
+});
 
 async function postResume() {
     const response = await fetch('/api/resume-link/create', {
