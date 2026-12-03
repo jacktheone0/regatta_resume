@@ -239,17 +239,21 @@ def store_results_in_db(results_df: pd.DataFrame, source_type: str):
     """Store results from DataFrame into database - optimized with batching"""
     results_added = 0
     results_updated = 0
-    batch_size = 10  # Commit every 10 results
+    # Commit every 50 rows with a short pause. This was 10 rows and 0.5s,
+    # which on a full season (83,000 rows) spent 70 minutes asleep and
+    # pushed the weekly job past its time limit.
+    batch_size = 50
+    commit_pause = 0.2
     total_rows = len(results_df)
 
     logger.info(f"Processing {total_rows} result records...")
 
-    # Pre-load all sailors in batches to avoid SSL timeout
-    all_sailor_names = [row['Sailor_Name'].lower().strip() for _, row in results_df.iterrows()]
+    # Pre-load the sailors once each (a sailor has many result rows)
+    all_sailor_names = sorted({str(name).lower().strip() for name in results_df['Sailor_Name']})
 
-    # Query in batches of 10 to prevent SSL timeout
+    # Small IN-lists keep each query short on Neon
     all_sailors = []
-    query_batch_size = 10
+    query_batch_size = 50
     for i in range(0, len(all_sailor_names), query_batch_size):
         batch = all_sailor_names[i:i + query_batch_size]
 
@@ -272,7 +276,7 @@ def store_results_in_db(results_df: pd.DataFrame, source_type: str):
                     logger.error(f"Query batch {i//query_batch_size + 1} failed after {max_retries} attempts")
                     raise
 
-        if (i + query_batch_size) % 100 == 0:  # Progress every 100
+        if (i + query_batch_size) % 1000 == 0:  # Progress every 1000
             logger.info(f"Pre-loaded {min(i + query_batch_size, len(all_sailor_names))}/{len(all_sailor_names)} sailors...")
 
     sailor_lookup = {s.name_normalized: s for s in all_sailors}
@@ -371,12 +375,14 @@ def store_results_in_db(results_df: pd.DataFrame, source_type: str):
         # Commit in batches and give Neon a rest
         if (idx + 1) % batch_size == 0:
             db.session.commit()
-            logger.info(f"Progress: {idx + 1}/{total_rows} ({(idx+1)/total_rows*100:.1f}%) - Added {results_added} results")
-            time.sleep(0.5)  # Give Neon 500ms rest between batches
+            if (idx + 1) % (batch_size * 10) == 0:
+                logger.info(f"Progress: {idx + 1}/{total_rows} ({(idx+1)/total_rows*100:.1f}%) - Added {results_added} results")
+            time.sleep(commit_pause)  # a short rest for Neon between commits
 
     # Final commit
     db.session.commit()
     logger.info(f"✓ Stored {results_added} new results, backfilled {results_updated} existing results")
+    return results_added, results_updated
 
 
 def run_full_hs_scraper(limit_schools=None, limit_sailors=None):
@@ -609,6 +615,12 @@ def scrape_rosters_for_season(season_code: str, source_type='hs'):
         return len(rosters_df)
 
 
+def results_batch_size():
+    """Sailors scraped between saves in step 3 (env SCHOOL_RESULTS_BATCH_SIZE)"""
+    import os
+    return max(1, int(os.environ.get('SCHOOL_RESULTS_BATCH_SIZE', '250')))
+
+
 def scrape_results_for_season(season_code: str, source_type='hs'):
     """
     Step 3: Scrape results for sailors from a specific season using sailors from database
@@ -652,23 +664,52 @@ def scrape_results_for_season(season_code: str, source_type='hs'):
 
         sailors_df = pd.DataFrame(sailors_data)
 
-        # Use user's scraper_v2
-        results_df = scraper_v2.scrape_batch_sailors(sailors_df, delay=0.5, save_interval=50)
+        # Scrape and store in batches of sailors. Storing only once at the
+        # very end meant a run cut off by the job's time limit kept nothing:
+        # the college scrape reached sailor 4,674 of 5,612 four weeks running
+        # and saved none of it. Now an interrupted run loses at most the
+        # batch it was in.
+        batch_size = results_batch_size()
+        total = len(sailors_df)
+        batches = (total + batch_size - 1) // batch_size
+        label = f"Step 3 ({source_type.upper()} {season_code.upper()})"
+        rows_seen = rows_added = failed_batches = 0
 
-        if results_df.empty:
+        for number, start in enumerate(range(0, total, batch_size), 1):
+            end = min(start + batch_size, total)
+            chunk = sailors_df.iloc[start:end].reset_index(drop=True)
+            logger.info(f"{label}: batch {number}/{batches}, sailors {start + 1}-{end} of {total}")
+            try:
+                # Use user's scraper_v2
+                results_df = scraper_v2.scrape_batch_sailors(chunk, delay=0.5, save_interval=50)
+                if results_df.empty:
+                    continue
+                added, _ = store_results_in_db(results_df, source_type)
+            except Exception as e:  # one bad batch must not cost the batches after it
+                db.session.rollback()
+                failed_batches += 1
+                logger.exception(f"{label}: batch {number}/{batches} failed: {e}")
+                continue
+            rows_seen += len(results_df)
+            rows_added += added
+            logger.info(f"{label}: saved through sailor {end} of {total} — "
+                        f"{rows_seen} result rows read, {rows_added} new so far")
+
+        _db_log(f"{label}: results finished — {total} sailors, {rows_seen} result rows read, "
+                f"{rows_added} new"
+                + (f", {failed_batches} of {batches} batches failed" if failed_batches else ''),
+                level='ERROR' if failed_batches else 'INFO',
+                step='results', section='store', season=season_code, source=source_type)
+
+        if failed_batches:
+            raise RuntimeError(f"{failed_batches} of {batches} result batches failed "
+                               f"({rows_added} new results were still saved)")
+        if not rows_seen:
             logger.warning(f"No results found for season {season_code}")
             return 0
 
-        _db_log(f"Step 3 ({source_type.upper()} {season_code.upper()}): results scrape finished — {len(results_df)} result rows",
-                step='results', section='scrape', season=season_code, source=source_type)
-
-        # Store results in database
-        store_results_in_db(results_df, source_type)
-        _db_log(f"Step 3 ({source_type.upper()} {season_code.upper()}): results store finished — {len(results_df)} result rows",
-                step='results', section='store', season=season_code, source=source_type)
-
-        logger.info(f"✓ Stored {len(results_df)} results for {season_code}")
-        return len(results_df)
+        logger.info(f"✓ Stored {rows_added} new results ({rows_seen} read) for {season_code}")
+        return rows_seen
 
 
 SEASON_STEPS = ('schools', 'rosters', 'results')

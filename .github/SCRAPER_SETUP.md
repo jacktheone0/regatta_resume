@@ -178,10 +178,37 @@ redeploy.
   database wherever it runs.
 - **Locally:** `flask scrape-schools --source hs --season f26 --step rosters`.
 
-Steps run in order (schools, rosters, results) and each source
-independently: a failure on the HS site does not stop the college scrape.
-The job fails at the end if any step failed, and its summary lists every
-step completion recorded during the run.
+Steps run in order (schools, rosters, results). High school and college
+are **separate jobs**, one after the other, each with its own 5.5-hour
+limit; a failure or time-out in one never cancels the other. (As one job,
+high school used about 4.5 hours and college was cut off every week. They
+are not run side by side because both write the shared `sailor_names`
+table.) A job fails at the end if any of its steps failed, and its
+summary lists every step completion recorded during the run.
+
+Step 3 saves results after every `SCHOOL_RESULTS_BATCH_SIZE` sailors
+(250), so a run that is interrupted keeps everything up to its last
+completed batch, and one failing batch does not cost the ones after it.
+
+## If the database and the code disagree about the schema
+
+Symptom: a scraper run or a page fails with `column ... does not exist`
+while `flask db upgrade` reports nothing to do. That happened in November
+2026: the database had been upgraded from a feature branch whose
+migrations were later merged *after* another branch's migration in the
+chain, so Alembic considered that migration already passed and never ran
+it. `013_repair_results_columns` fixed that case by creating each missing
+piece only if absent.
+
+Two rules keep it from recurring:
+
+- Run `flask db upgrade` against the production database only from
+  `main`.
+- When merging a branch that carries migrations, put **its** migrations
+  after the ones already on `main` only if the production database has
+  not run them yet. If it has, the migrations on `main` that production
+  has *not* run must go last. `flask db current` against the production
+  `DATABASE_URL` shows where it is.
 
 ## Rolling back
 
