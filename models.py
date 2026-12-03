@@ -364,6 +364,27 @@ class SailorName(db.Model):
     graduation_year = db.Column(db.Integer)
     source = db.Column(db.String(20))  # 'hs', 'college', or 'both'
 
+    # Scrape state, kept per site because a sailor can be on both (a high
+    # school graduate now sailing in college is finished on one and active
+    # on the other). See "Which sailors the results step scrapes" in
+    # scraper_schools.py.
+    #   *_roster_season    newest season this sailor was seen on that site's
+    #                      rosters ('f26'); NULL = never seen on a roster
+    #                      since the column was added
+    #   *_results_scraped_at  when that site's page was last read successfully
+    #   *_results_frozen   True once the page was read AFTER the sailor left
+    #                      the current roster: history is complete, the weekly
+    #                      scrape skips them. Cleared when they reappear on a
+    #                      newer roster.
+    hs_roster_season = db.Column(db.String(10))
+    hs_results_scraped_at = db.Column(db.DateTime)
+    hs_results_frozen = db.Column(db.Boolean, nullable=False, default=False,
+                                  server_default=db.false())
+    college_roster_season = db.Column(db.String(10))
+    college_results_scraped_at = db.Column(db.DateTime)
+    college_results_frozen = db.Column(db.Boolean, nullable=False, default=False,
+                                       server_default=db.false())
+
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

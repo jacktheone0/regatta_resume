@@ -31,6 +31,11 @@ on:
         default: 'all'
         type: choice
         options: [all, schools, rosters, results]
+      all_sailors:
+        description: 'Results step: also re-read sailors whose history is finished (full refresh, takes hours)'
+        required: false
+        default: false
+        type: boolean
 
 # One season scrape at a time; a second request waits for the first
 concurrency:
@@ -63,6 +68,10 @@ jobs:
       # Results are saved after every this-many sailors, so a run that is
       # interrupted keeps everything up to its last completed batch
       SCHOOL_RESULTS_BATCH_SIZE: '250'
+      # The results step reads sailors on the current roster, gives those who
+      # have left it one final read, and then skips them. This many of the
+      # skipped sailors are re-read each run, oldest first (0 = never).
+      SCHOOL_FROZEN_REFRESH_PER_RUN: '250'
       SECRET_KEY: unused-by-the-scraper
 
     steps:
@@ -102,7 +111,8 @@ jobs:
           flask scrape-schools \
             --source "${{ matrix.source }}" \
             --step "${{ inputs.step || 'all' }}" \
-            ${{ inputs.season && format('--season {0}', inputs.season) || '' }}
+            ${{ inputs.season && format('--season {0}', inputs.season) || '' }} \
+            ${{ inputs.all_sailors && '--all-sailors' || '' }}
 
       - name: Summarize the run
         if: always()

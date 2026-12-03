@@ -140,8 +140,14 @@ def _division_from_result(place_text):
 def scrape_regattas_from_page(url: str) -> pd.DataFrame:
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
-    page_url = resp.url  # post-redirect, so relative regatta hrefs resolve
-    soup = BeautifulSoup(resp.text, "html.parser")
+    # post-redirect URL, so relative regatta hrefs resolve
+    return parse_regattas_html(resp.text, resp.url)
+
+
+def parse_regattas_html(html: str, page_url: str) -> pd.DataFrame:
+    """The regatta rows on one sailor page (split from the fetch so a caller
+    can look at the HTTP status before parsing)"""
+    soup = BeautifulSoup(html, "html.parser")
     tables = soup.find_all("table", class_="participation-table")
     records = []
 
@@ -251,6 +257,131 @@ def scrape_all_sites(name: str) -> pd.DataFrame:
 def expand_result_fields(df):
     df[["Place", "Total"]] = df["Result"].str.extract(r'(\d+)/(\d+)', expand=True)
     return df
+
+
+# ---------------------------------------------------------------------------
+# One site at a time, with an outcome
+#
+# scrape_all_sites above asks BOTH sites for every sailor and swallows every
+# error, so "this sailor has no page", "the site was down" and "the request
+# timed out" all look like "no results". That is fine for a one-off scrape
+# but not for deciding that a sailor never needs scraping again. The
+# functions below ask one site and say what happened.
+#
+# Both sites are static pages behind CloudFront (checked 2026-12-03): a
+# sailor with no page answers 404 with a "Page not found" document, an
+# existing sailor answers 200.
+# ---------------------------------------------------------------------------
+
+SAILOR_SITES = {
+    "hs": ("HS", "https://scores.hssailing.org/sailors/"),
+    "college": ("College", "https://scores.collegesailing.org/sailors/"),
+}
+
+PAGE_OK = "ok"            # 200: the page was read (it may list no regattas)
+PAGE_MISSING = "missing"  # 404/410: this sailor has no page on this site
+PAGE_ERROR = "error"      # anything else: unknown, try again another time
+
+_MISSING_STATUS = (404, 410)
+_RESULT_COLUMNS = ["Regatta", "Regatta_Link", "Regatta_Season", "Result", "Date",
+                   "Position", "Division"]
+
+
+def sailor_page_url(sailor_name: str, source: str) -> str:
+    """Same slug rule as scrape_all_sites, so both paths ask for the same page"""
+    cleaned_name = sailor_name.replace(" ", "-").lower()
+    return f"{SAILOR_SITES[source][1]}{cleaned_name}/"
+
+
+def scrape_sailor_site(sailor_name: str, source: str, timeout: int = 30,
+                       retries: int = 2, sleep=time.sleep):
+    """
+    One sailor's page on ONE site ('hs' or 'college').
+
+    Returns (status, results_df, detail): status is PAGE_OK, PAGE_MISSING or
+    PAGE_ERROR; detail is a short reason ('200', '404', 'HTTP 503',
+    'ConnectTimeout', ...). Transient failures (network errors, 5xx, 429,
+    403) are retried before giving up with PAGE_ERROR. Never raises.
+    """
+    label, _ = SAILOR_SITES[source]
+    url = sailor_page_url(sailor_name, source)
+    empty = pd.DataFrame(columns=_RESULT_COLUMNS)
+    detail = "no attempt"
+
+    for attempt in range(retries + 1):
+        if attempt:
+            sleep(attempt)  # 1s, then 2s
+        try:
+            resp = requests.get(url, timeout=timeout)
+        except requests.exceptions.RequestException as e:
+            detail = type(e).__name__
+            continue
+        if resp.status_code == 200:
+            try:
+                df = parse_regattas_html(resp.text, resp.url)
+            except Exception as e:  # a page we cannot read is not "no results"
+                return PAGE_ERROR, empty, f"parse {type(e).__name__}"
+            if not df.empty:
+                df["Source"] = label
+            return PAGE_OK, df, "200"
+        if resp.status_code in _MISSING_STATUS:
+            return PAGE_MISSING, empty, str(resp.status_code)
+        detail = f"HTTP {resp.status_code}"
+
+    return PAGE_ERROR, empty, detail
+
+
+def scrape_batch_sailors_for_source(sailors_df: pd.DataFrame, source: str, delay: float = 0.5,
+                                    offset: int = 0, total: Optional[int] = None,
+                                    sleep=time.sleep):
+    """
+    scrape_batch_sailors for one site, reporting what happened to each sailor.
+
+    Args:
+        sailors_df: DataFrame with 'Sailor_Name' and optionally 'School'
+        source: 'hs' or 'college'
+        offset/total: only for the progress lines, when this batch is part
+            of a larger run
+
+    Returns:
+        (results_df, outcomes): results_df has the same columns
+        scrape_batch_sailors produces (empty DataFrame when nothing was
+        found); outcomes is a list of (sailor_name, status, detail), one per
+        input row, in order.
+    """
+    all_results = []
+    outcomes = []
+    total = total if total is not None else len(sailors_df)
+
+    for position, (_, row) in enumerate(sailors_df.iterrows(), 1):
+        sailor_name = row["Sailor_Name"]
+        school = row.get("School", None)
+        number = offset + position
+
+        status, results, detail = scrape_sailor_site(sailor_name, source, sleep=sleep)
+        outcomes.append((sailor_name, status, detail))
+
+        if status == PAGE_ERROR:
+            print(f"✗ [{number}/{total}] {sailor_name}: Error - {detail}")
+        elif results.empty:
+            reason = "no page" if status == PAGE_MISSING else "page lists no regattas"
+            print(f"- [{number}/{total}] {sailor_name}: No results found ({reason})")
+        else:
+            results = results.copy()
+            results["Sailor_Name"] = sailor_name
+            results["School"] = school
+            all_results.append(results)
+            print(f"✓ [{number}/{total}] {sailor_name}: {len(results)} regattas")
+
+        # Be polite to the server
+        sleep(delay)
+
+    if not all_results:
+        return pd.DataFrame(), outcomes
+
+    final_df = pd.concat(all_results, ignore_index=True)
+    final_df = expand_result_fields(final_df)
+    return final_df, outcomes
 
 def scrape_sailor_with_metadata(sailor_name: str, school: str = None, season: str = None, year: str = None) -> Dict:
     """

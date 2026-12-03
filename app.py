@@ -1600,12 +1600,17 @@ def scrape(limit, start_year):
               help='TechScore season code such as f26 or s26 (default: the current season)')
 @click.option('--step', type=click.Choice(['all', 'schools', 'rosters', 'results']), default='all',
               show_default=True, help='Run one step or all three in order')
-def scrape_schools(source, season, step):
+@click.option('--all-sailors', is_flag=True,
+              help='Results step: also re-read sailors whose history is finished '
+                   '(by default only current-roster sailors, final reads and a small refresh)')
+def scrape_schools(source, season, step, all_sailors):
     """Run the HS/College season scrape (entry point for the GitHub Actions job)"""
     from scraper_schools import current_season, run_season_scrape
     season = (season or current_season()).lower()
-    print(f"Season scrape: source={source} season={season} step={step}")
-    outcome = run_season_scrape(source=source, season=season, step=step, log=print)
+    print(f"Season scrape: source={source} season={season} step={step}"
+          + (" (all sailors)" if all_sailors else ""))
+    outcome = run_season_scrape(source=source, season=season, step=step, log=print,
+                                all_sailors=all_sailors)
     failed = False
     for (step_name, src), result in outcome.items():
         print(f"  {step_name:8s} {src:8s} -> {result}")
