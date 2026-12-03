@@ -1,93 +1,52 @@
 import re, time
+from collections import Counter
 import requests
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin
 
 BASE = "https://www.regattanetwork.com"
 S = requests.Session()
 S.headers["User-Agent"] = "Mozilla/5.0 (compatible; RegattaResume probe; github jacktheone0/regatta_resume)"
-RES = BASE + "/clubmgmt/applet_regatta_results.php?regatta_id={}"
 
 def get(url):
     time.sleep(1.0)
-    try:
-        return S.get(url, timeout=30)
-    except Exception as e:
-        print(f"RN| ERR {url} {type(e).__name__}: {e}")
+    return S.get(url, timeout=60)
 
-def head(tag, r):
-    print(f"RN| ===== {tag} {r.status_code} {r.url} bytes={len(r.content)} hist={[h.status_code for h in r.history]} "
-          f"cf={r.headers.get('cf-cache-status')} ratelimit={[k for k in r.headers if 'rate' in k.lower() or 'retry' in k.lower()]}")
-
-def tables(soup, n=8, rows=6, width=70):
-    for i, t in enumerate(soup.find_all("table", class_="scoring-table")[:n]):
-        trs = t.find_all("tr", recursive=False) or t.find_all("tr")
-        print(f"RN| scoring-table {i}: rows={len(trs)}")
-        for tr in trs[:rows]:
-            cells = [c.get_text(' / ', strip=True)[:width] for c in tr.find_all(["th", "td"], recursive=False)]
-            print(f"RN|    {cells}")
-
-def results(tag, rid, extra=""):
-    r = get(RES.format(rid) + extra)
-    if r is None: return
-    head(tag, r)
+crew_ids = []
+total_results = 0
+for year in range(2006, 2028):
+    r = get(f"{BASE}/html/results.php?year={year}")
     soup = BeautifulSoup(r.text, "html.parser")
-    txt = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
-    print("RN| text:", txt[:700])
-    print("RN| fleets:", re.findall(r"([A-Za-z0-9 /\-\.]+?) \(\s*(\d+) boats\)", txt)[:20])
-    print("RN| codes:", sorted(set(re.findall(r"\b(DNF|DNS|DNC|DSQ|OCS|RET|BFD|UFD|RAF|DNE|ZFP|SCP|NSC)\b", txt))))
-    print("RN| fleet links:", [a['href'] for a in soup.find_all('a', href=True) if 'limit_fleet' in a['href']][:12])
-    tables(soup)
-    return soup
+    kinds = Counter()
+    ids = set()
+    for a in soup.find_all("a", href=True):
+        h = a["href"]; t = a.get_text(" ", strip=True).lower()
+        if "result" not in t:
+            continue
+        m = re.search(r"regatta_id=(\d+)", h)
+        if "applet_regatta_results.php" in h and m:
+            ids.add(m.group(1)); kinds["applet"] += 1
+            for flag in ("show_crew=1", "show_divisions=1", "show_manufacturer=1"):
+                if flag in h: kinds[flag] += 1
+            if "show_crew=1" in h and len(crew_ids) < 3: crew_ids.append(h)
+        elif h.lower().endswith(".pdf"): kinds["pdf"] += 1
+        elif "regattanetwork.com" not in h and h.startswith("http"): kinds["external"] += 1
+        else: kinds["other:" + re.sub(r"\d+", "N", h)[:60]] += 1
+    total_results += len(ids)
+    print(f"RN| YEAR {year}: status={r.status_code} bytes={len(r.content)} distinct_applet_ids={len(ids)} {dict(kinds)}")
+print(f"RN| TOTAL distinct regattas with applet results 2006-2027: {total_results}")
 
-# 1. the 37-byte bodies, a 500, a redirect
-for i in [10, 32100, 99999999, 1, 31000]:
-    r = get(f"{BASE}/event/{i}")
-    if r is not None:
-        head(f"EVENT {i}", r); print("RN| body:", repr(r.text[:200]))
+def dump(url, n_rows=5):
+    r = get(url)
+    soup = BeautifulSoup(r.text, "html.parser")
+    print(f"RN| ===== {r.status_code} {url} bytes={len(r.content)}")
+    for i, t in enumerate(soup.find_all("table", class_="scoring-table")[:2]):
+        rows = [tr for tr in t.find_all("tr") if 0 < len(tr.find_all(["td", "th"])) < 40]
+        print(f"RN| table {i} rows={len(rows)}")
+        for tr in rows[:n_rows]:
+            print("RN|    ", [c.get_text(" / ", strip=True)[:45] for c in tr.find_all(["td", "th"])])
+            print("RN|     raw:", str(tr)[:600].replace("\n", " "))
 
-# 2. results archive
-r = get(BASE + "/html/results.php")
-head("ARCHIVE", r)
-soup = BeautifulSoup(r.text, "html.parser")
-print("RN| text:", re.sub(r"\s+", " ", soup.get_text(" ", strip=True))[:1500])
-for f in soup.find_all(["form", "select", "input"]):
-    print(f"RN| {f.name}: name={f.get('name')} action={f.get('action')} id={f.get('id')} options={[o.get('value') for o in f.find_all('option')][:25]}")
-hrefs = [a['href'] for a in soup.find_all('a', href=True)]
-print("RN| archive link count:", len(hrefs))
-for h in hrefs[:60]:
-    print("RN| a:", h)
-for s in soup.find_all("script"):
-    src = s.get("src")
-    body = (s.string or "")
-    if src or 'ajax' in body.lower() or '.php' in body:
-        print("RN| script:", src, re.sub(r"\s+", " ", body)[:600])
-for t in soup.find_all("table")[:3]:
-    for tr in t.find_all("tr")[:4]:
-        print("RN|    row:", [c.get_text(' / ', strip=True)[:60] for c in tr.find_all(["td", "th"])])
-for q in ["?year=2024", "?all=1", "?state=CA"]:
-    r = get(BASE + "/html/results.php" + q)
-    if r is not None:
-        head("ARCHIVE" + q, r)
-        s2 = BeautifulSoup(r.text, "html.parser")
-        print("RN| event links:", len([a for a in s2.find_all('a', href=True) if '/event/' in a['href'] or 'regatta_id=' in a['href']]),
-              "first dates:", [tr.find('td').get_text(strip=True) for tr in s2.find_all('tr')[:4] if tr.find('td')])
-
-# 3. results of different shapes
-results("CREWED HOBIE 27500", 27500)
-results("ISAF 7500", 7500)
-results("OLD 2006 100", 100)
-results("LBYC 31500", 31500)
-results("JUNIOR 15000", 15000)
-results("NO RESULTS 29000", 29000)
-results("FUTURE 32049", 32049)
-results("MEDIA 27500", 27500, "&media_format=1")
-
-# 4. registrant list: crew names?
-r = get(BASE + "/clubmgmt/applet_registrant_list.php?regatta_id=27500&custom_report_id=2")
-if r is not None:
-    head("REGISTRANTS 27500", r)
-    s3 = BeautifulSoup(r.text, "html.parser")
-    for t in s3.find_all("table")[:3]:
-        for tr in t.find_all("tr")[:4]:
-            print("RN|    reg:", [c.get_text(' / ', strip=True)[:50] for c in tr.find_all(["td", "th"])])
+for h in crew_ids[:2]:
+    dump(h)
+dump(f"{BASE}/clubmgmt/applet_regatta_results.php?regatta_id=27500&show_crew=1")
+dump(f"{BASE}/clubmgmt/applet_regatta_results.php?regatta_id=31872&show_crew=1", 3)
