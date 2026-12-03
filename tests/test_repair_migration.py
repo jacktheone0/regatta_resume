@@ -1,11 +1,14 @@
 """
-Migration 012 repairs a database that Alembic believed was current while
+Migration 013 repairs a database that Alembic believed was current while
 the results-quality columns (migration 008_results_crew_fleet_status) had
 never been created -- the state production was in after two branches'
 migrations were merged out of order.
 """
 import sqlalchemy as sa
 from flask_migrate import stamp, upgrade
+
+# The head before the repair: what Alembic believed the database was at
+PREVIOUS_HEAD = '012_resume_sort_order'
 
 REPAIRED = {
     'results': {'scoring_code', 'fleet_size'},
@@ -22,7 +25,7 @@ def indexes(db, table):
 
 
 def break_schema(db):
-    """Put the tables in the state production was in: stamped 011, columns absent"""
+    """Put the tables in the state production was in: stamped at the previous head, columns absent"""
     with db.engine.begin() as conn:
         conn.execute(sa.text('DROP INDEX IF EXISTS idx_result_identity'))
         for table, names in REPAIRED.items():
@@ -43,7 +46,7 @@ def test_repair_adds_the_missing_columns_and_index(app, db):
     assert not REPAIRED['results'] & columns(db, 'results')
     assert not REPAIRED['regattas'] & columns(db, 'regattas')
 
-    stamp(revision='011_resume_link_user_owner')
+    stamp(revision=PREVIOUS_HEAD)
     upgrade()
 
     assert REPAIRED['results'] <= columns(db, 'results')
@@ -59,10 +62,10 @@ def test_repair_adds_the_missing_columns_and_index(app, db):
 
 def test_repair_is_a_no_op_on_a_correct_schema(app, db):
     before = (columns(db, 'results'), columns(db, 'regattas'), indexes(db, 'results'))
-    stamp(revision='011_resume_link_user_owner')
+    stamp(revision=PREVIOUS_HEAD)
     upgrade()
     assert (columns(db, 'results'), columns(db, 'regattas'), indexes(db, 'results')) == before
-    upgrade()   # and again, now stamped at 012
+    upgrade()   # and again, now stamped at 013
     assert (columns(db, 'results'), columns(db, 'regattas'), indexes(db, 'results')) == before
 
 
@@ -71,7 +74,7 @@ def test_chain_has_one_head_and_ends_at_the_repair(app):
     with app.app_context():
         config = app.extensions['migrate'].migrate.get_config()
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ['012_repair_results_columns']
+    assert script.get_heads() == ['013_repair_results_columns']
     chain = [rev.revision for rev in script.walk_revisions()]   # head first
     # Both 008s are in the one line, results-quality applied first
     assert chain.index('008_add_user_identity') < chain.index('008_results_crew_fleet_status')

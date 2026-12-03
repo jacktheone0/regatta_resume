@@ -197,7 +197,7 @@ while `flask db upgrade` reports nothing to do. That happened in November
 2026: the database had been upgraded from a feature branch whose
 migrations were later merged *after* another branch's migration in the
 chain, so Alembic considered that migration already passed and never ran
-it. `012_repair_results_columns` fixed that case by creating each missing
+it. `013_repair_results_columns` fixed that case by creating each missing
 piece only if absent.
 
 Two rules keep it from recurring:

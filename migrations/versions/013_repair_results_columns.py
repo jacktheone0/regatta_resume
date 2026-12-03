@@ -1,7 +1,7 @@
 """Repair: add the results-quality columns where 008 was skipped
 
-Revision ID: 012_repair_results_columns
-Revises: 011_resume_link_user_owner
+Revision ID: 013_repair_results_columns
+Revises: 012_resume_sort_order
 Create Date: 2026-12-03
 
 Two branches each added a migration after 007. The production database was
@@ -19,14 +19,19 @@ it took: each column and the index are created only when absent, and
 results.placement is made nullable only when it is not already. On a
 database where 008_results_crew_fleet_status did run, it changes nothing.
 
+It follows 012_resume_sort_order rather than 011 for the same reason the
+original problem happened: that migration reached main first and the
+production database may already have run it, so anything production has
+not run must come after it.
+
 """
 from alembic import op
 import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = '012_repair_results_columns'
-down_revision = '011_resume_link_user_owner'
+revision = '013_repair_results_columns'
+down_revision = '012_resume_sort_order'
 branch_labels = None
 depends_on = None
 
