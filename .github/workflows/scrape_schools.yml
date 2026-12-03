@@ -39,6 +39,18 @@ concurrency:
 
 jobs:
   scrape:
+    # One job per source, each with its own time limit. As a single job,
+    # high school used about 4.5 of the 5.5 hours and college was cut off
+    # every week. They run one after the other, not side by side: both write
+    # the shared sailor_names table, where the same new name arriving from
+    # two jobs at once would collide. fail-fast is off so a failure or a
+    # time-out in one source never cancels the other.
+    name: ${{ matrix.source }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        source: ${{ fromJSON((inputs.source == 'hs' && '["hs"]') || (inputs.source == 'college' && '["college"]') || '["hs","college"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
 
@@ -48,6 +60,9 @@ jobs:
       FLASK_ENV: production
       # Importing app.py must not start the in-process APScheduler here
       SCRAPER_ENABLED: 'false'
+      # Results are saved after every this-many sailors, so a run that is
+      # interrupted keeps everything up to its last completed batch
+      SCHOOL_RESULTS_BATCH_SIZE: '250'
       SECRET_KEY: unused-by-the-scraper
 
     steps:
@@ -85,7 +100,7 @@ jobs:
       - name: Run the season scrape
         run: |
           flask scrape-schools \
-            --source "${{ inputs.source || 'both' }}" \
+            --source "${{ matrix.source }}" \
             --step "${{ inputs.step || 'all' }}" \
             ${{ inputs.season && format('--season {0}', inputs.season) || '' }}
 
@@ -100,7 +115,8 @@ jobs:
           with app.app_context():
               since = datetime.utcnow() - timedelta(hours=6)
               rows = (ScraperLogEntry.query
-                      .filter(ScraperLogEntry.step.isnot(None), ScraperLogEntry.created_at >= since)
+                      .filter(ScraperLogEntry.step.isnot(None), ScraperLogEntry.created_at >= since,
+                              ScraperLogEntry.source == '${{ matrix.source }}')
                       .order_by(ScraperLogEntry.id).all())
               lines = [f"- {r.created_at:%H:%M} {r.message}" for r in rows] or ['(no step completions recorded)']
               summary = '\n'.join(lines)
@@ -108,5 +124,5 @@ jobs:
               path = os.environ.get('GITHUB_STEP_SUMMARY')
               if path:
                   with open(path, 'a') as f:
-                      f.write('## HS/College season scrape\n\n' + summary + '\n')
+                      f.write('## Season scrape: ${{ matrix.source }}\n\n' + summary + '\n')
           PY

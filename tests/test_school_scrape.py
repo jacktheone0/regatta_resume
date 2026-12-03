@@ -76,6 +76,89 @@ def test_run_season_scrape_rejects_bad_arguments(fake_steps):
 
 
 # ---------------------------------------------------------------------------
+# Step 3 saves as it goes
+# ---------------------------------------------------------------------------
+
+def results_frame(names, source='College'):
+    import pandas as pd
+    return pd.DataFrame([{
+        'Sailor_Name': name, 'Regatta': f'Regatta for {name}', 'Result': '3/12',
+        'Place': 3, 'Total': 12, 'Position': 'Skipper', 'Division': 'A Div',
+        'Source': source, 'Date': 'Oct 10', 'Regatta_Season': 'f26',
+        'Regatta_Link': 'https://example.test/r',
+    } for name in names])
+
+
+@pytest.fixture
+def five_college_sailors(db, monkeypatch):
+    from models import SailorName
+    for i in range(5):
+        db.session.add(SailorName(name=f'Sailor {i}', name_normalized=f'sailor {i}',
+                                  source='college', school='State'))
+    db.session.commit()
+    monkeypatch.setenv('SCHOOL_RESULTS_BATCH_SIZE', '2')
+    monkeypatch.setattr(scraper_schools.time, 'sleep', lambda s: None)
+
+
+def test_results_are_saved_batch_by_batch(five_college_sailors, monkeypatch):
+    from models import CollegeResult
+    seen, stored_before_each_batch = [], []
+
+    def fake_scrape(chunk, delay=0.5, save_interval=50):
+        stored_before_each_batch.append(CollegeResult.query.count())
+        seen.append(list(chunk['Sailor_Name']))
+        return results_frame(chunk['Sailor_Name'])
+
+    monkeypatch.setattr(scraper_schools.scraper_v2, 'scrape_batch_sailors', fake_scrape)
+    total = scraper_schools.scrape_results_for_season('f26', source_type='college')
+    assert [len(batch) for batch in seen] == [2, 2, 1]
+    assert stored_before_each_batch == [0, 2, 4]      # each batch was in the DB before the next began
+    assert total == 5 and CollegeResult.query.count() == 5
+
+
+def test_an_interrupted_run_keeps_the_batches_already_saved(five_college_sailors, monkeypatch):
+    from models import CollegeResult
+    calls = []
+
+    def fake_scrape(chunk, delay=0.5, save_interval=50):
+        calls.append(1)
+        if len(calls) == 3:
+            raise KeyboardInterrupt   # what a cancelled job looks like to the process
+        return results_frame(chunk['Sailor_Name'])
+
+    monkeypatch.setattr(scraper_schools.scraper_v2, 'scrape_batch_sailors', fake_scrape)
+    with pytest.raises(KeyboardInterrupt):
+        scraper_schools.scrape_results_for_season('f26', source_type='college')
+    assert CollegeResult.query.count() == 4
+
+
+def test_a_failing_batch_does_not_cost_the_others(five_college_sailors, monkeypatch):
+    from models import CollegeResult
+    calls = []
+
+    def fake_scrape(chunk, delay=0.5, save_interval=50):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError('site hiccup')
+        return results_frame(chunk['Sailor_Name'])
+
+    monkeypatch.setattr(scraper_schools.scraper_v2, 'scrape_batch_sailors', fake_scrape)
+    with pytest.raises(RuntimeError, match='1 of 3 result batches failed'):
+        scraper_schools.scrape_results_for_season('f26', source_type='college')
+    assert len(calls) == 3
+    assert CollegeResult.query.count() == 3
+
+
+def test_rescraping_adds_no_duplicates(five_college_sailors, monkeypatch):
+    from models import CollegeResult
+    monkeypatch.setattr(scraper_schools.scraper_v2, 'scrape_batch_sailors',
+                        lambda chunk, delay=0.5, save_interval=50: results_frame(chunk['Sailor_Name']))
+    scraper_schools.scrape_results_for_season('f26', source_type='college')
+    scraper_schools.scrape_results_for_season('f26', source_type='college')
+    assert CollegeResult.query.count() == 5
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
