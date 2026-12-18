@@ -9,7 +9,8 @@ from models import db, Sailor, Regatta, Result, ScraperLog, ClubspotRegattaCheck
 from scraper_logging import attach_db_log_handler
 from clubspot_common import (HARVEST_JS, attach_fleet_sizes, extract_placement,
                              fetch_regatta_by_id, parse_parse_date, parse_result_row,
-                             parse_results_tables, regatta_status)
+                             parse_results_tables, read_before_final,
+                             regatta_status)
 import clubspot_catalog as catalog
 import gc
 import logging
@@ -635,9 +636,12 @@ class ClubspotScraper:
     def _save_result(self, result_data, regatta):
         """
         Save one person's result. The identity is (sailor, regatta, division,
-        role); a legacy row with no role counts as the skipper. Final
-        regattas are insert-only; in-progress ones are upserted so standings
-        follow the series. Legacy rows missing role/fleet size are completed.
+        role); a legacy row with no role counts as the skipper. In-progress
+        regattas are upserted so standings follow the series, and so is the
+        first read after a regatta ends, which replaces the provisional
+        standings with the final ones (regatta.results_provisional). After
+        that a final regatta is insert-only; legacy rows missing role/fleet
+        size are completed.
         """
         sailor_name = result_data.get('sailor_name')
         if not sailor_name:
@@ -670,11 +674,11 @@ class ClubspotScraper:
         }
 
         if existing:
-            if regatta.status == 'in_progress':
+            if regatta.status == 'in_progress' or getattr(regatta, 'results_provisional', False):
                 changed = {k: v for k, v in fields.items() if getattr(existing, k) != v}
             else:
-                # Final: never rewrite a stored finish, only fill what the
-                # old parser could not provide
+                # Final and already read as final: never rewrite a stored
+                # finish, only fill what the old parser could not provide
                 changed = {k: v for k, v in fields.items()
                            if k in ('role', 'crew_partner', 'fleet_size', 'raw_row_data', 'scoring_code')
                            and getattr(existing, k) is None and v is not None}
@@ -715,6 +719,15 @@ class ClubspotScraper:
 
         regatta = Regatta.query.filter_by(external_id=external_id).first()
 
+        # Were the stored results read while the regatta was still running
+        # (or on its last day)? Then this visit must overwrite them, even if
+        # the regatta is final by now. Worked out before the status and
+        # results_as_of below are moved on to this visit.
+        provisional = bool(regatta) and (
+            regatta.status == 'in_progress'
+            or read_before_final(regatta.results_as_of,
+                                 data.get('end_date') or regatta.end_date or regatta.start_date))
+
         if not regatta:
             regatta = Regatta(
                 name=data.get('name', 'Unknown Regatta'),
@@ -740,6 +753,8 @@ class ClubspotScraper:
         regatta.status = data.get('status') or regatta.status or 'final'
         regatta.results_as_of = datetime.utcnow()
         db.session.commit()
+        # Not a column: it describes the results stored before this visit
+        regatta.results_provisional = provisional
         return regatta
 
     def _record_check(self, check, result_count):

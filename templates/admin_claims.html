@@ -69,7 +69,8 @@
                         <td class="text-end">
                             <form method="POST"
                                   action="{{ url_for('admin_revoke_claim', claim_id=claim.id) }}"
-                                  onsubmit="return confirm('Revoke the claim on {{ claim.profile_name }}?');">
+                                  data-confirm="Revoke the claim on {{ claim.profile_name }}?"
+                                  onsubmit="return confirm(this.dataset.confirm);">
                                 <button type="submit" class="btn btn-sm btn-outline-danger">
                                     Revoke
                                 </button>

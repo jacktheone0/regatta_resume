@@ -132,6 +132,18 @@ def regatta_status(start_date, end_date, today, max_in_progress_days=120):
     return 'final'
 
 
+def read_before_final(read_at, ended):
+    """
+    True when results read at `read_at` may not be the final ones: the read
+    happened on or before the regatta's last day. Racing, protests and
+    scoring corrections all land on that last day, so a same-day read is
+    provisional too.
+    """
+    if not read_at or not ended:
+        return False
+    return read_at.date() <= ended
+
+
 # ---------------------------------------------------------------------------
 # Polite Parse client
 # ---------------------------------------------------------------------------
