@@ -549,6 +549,29 @@ class ClubspotRegattaCheck(db.Model):
         return f'<ClubspotRegattaCheck {self.external_id} results={self.result_count}>'
 
 
+class RegattaNetworkCheck(db.Model):
+    """
+    One row per Regatta Network event ID the scraper has found, so a run
+    knows what not to fetch again: finals with results are never re-visited,
+    and events without results (or still running) are re-checked only while
+    they are recent. IDs that resolve to no event are not stored; the scan
+    cursor (ScraperState 'regattanetwork_next_id') moves past them.
+    """
+    __tablename__ = 'regattanetwork_checks'
+
+    event_id = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    name = db.Column(db.String(300))
+    start_date = db.Column(db.Date, index=True)
+    end_date = db.Column(db.Date)
+    status = db.Column(db.String(20))           # 'upcoming' | 'in_progress' | 'final'
+    result_count = db.Column(db.Integer, nullable=False, default=0)
+    check_count = db.Column(db.Integer, nullable=False, default=0)
+    last_checked_at = db.Column(db.DateTime, index=True)
+
+    def __repr__(self):
+        return f'<RegattaNetworkCheck {self.event_id} {self.status} results={self.result_count}>'
+
+
 class ScraperState(db.Model):
     """Small key/value store for scraper markers (enumeration frontiers etc.)"""
     __tablename__ = 'scraper_state'
