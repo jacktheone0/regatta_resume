@@ -4,8 +4,8 @@ regattas, crew rows, normalized stat cards.
 """
 from datetime import date, datetime, timedelta
 
-from models import (CollegeResult, HSResult, Regatta, ResumeLink, Result, Sailor,
-                    SailorName)
+from models import (CollegeResult, HSResult, ProfileClaim, Regatta, ResumeLink, Result,
+                    Sailor, SailorName, User)
 
 
 def seed_sailor(db):
@@ -39,8 +39,24 @@ def seed_sailor(db):
     return sailor, name
 
 
+def link_by_claim(db, sailor, name):
+    """One account holding both profiles: the only way school records now
+    join a ClubSpot profile (a matching name alone no longer does)."""
+    user = User(email='owner@example.com', full_name='Jane Doe')
+    user.set_password('pw')
+    db.session.add(user)
+    db.session.flush()
+    db.session.add_all([
+        ProfileClaim(user_id=user.id, sailor_id=sailor.id, is_primary=True),
+        ProfileClaim(user_id=user.id, sailor_name_id=name.id),
+    ])
+    db.session.commit()
+    return user
+
+
 def test_sailor_profile_shows_fleet_sizes_codes_and_in_progress(client, db):
-    sailor, _ = seed_sailor(db)
+    sailor, name = seed_sailor(db)
+    link_by_claim(db, sailor, name)
     page = client.get(f'/sailor/{sailor.id}')
     assert page.status_code == 200
     html = page.get_data(as_text=True)
@@ -65,7 +81,8 @@ def test_sailor_profile_without_results(client, db):
 
 
 def test_coach_view_renders_standardized_chart_and_breakdowns(client, db):
-    sailor, _ = seed_sailor(db)
+    sailor, name = seed_sailor(db)
+    link_by_claim(db, sailor, name)
     page = client.get(f'/coach-view/{sailor.id}?months=12')
     assert page.status_code == 200
     html = page.get_data(as_text=True)
@@ -114,7 +131,8 @@ def test_index_and_search(client, db):
 
 
 def test_json_apis_carry_fleet_size_and_normalized_stats(client, db):
-    sailor, _ = seed_sailor(db)
+    sailor, name = seed_sailor(db)
+    link_by_claim(db, sailor, name)
     stats = client.get(f'/api/sailors/{sailor.id}/stats').get_json()
     assert stats['counted_results'] == 3
     assert stats['avg_standardized'] == 33.9

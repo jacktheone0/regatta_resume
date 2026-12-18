@@ -243,6 +243,10 @@ flask make-admin you@example.com
 | `SCRAPER_ENABLED` | Enable weekly scheduled scrape | `true` |
 | `ENABLE_REGISTRATION` | Allow new registrations | `true` |
 | `ENABLE_PDF_EXPORT` | Enable PDF downloads | `true` |
+| `REQUIRE_CLAIM_APPROVAL` | New profile claims wait for an admin at `/admin/claims` | `true` |
+| `PDF_RATE_LIMIT` / `PDF_RATE_WINDOW_SECONDS` | PDF downloads allowed per caller per window | `10` / `600` |
+| `PDF_MAX_CONCURRENT` | PDF renders allowed at once (others wait, then get a 503) | `1` |
+| `TRUSTED_PROXY_HOPS` | Proxies in front of the app that append to `X-Forwarded-For` | `1` |
 
 ---
 
