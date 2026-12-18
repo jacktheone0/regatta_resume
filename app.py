@@ -1615,6 +1615,28 @@ def scrape_schools(source, season, step):
     print('Season scrape complete.')
 
 
+@app.cli.command('scrape-regattanetwork')
+@click.option('--start', 'start_id', type=int, default=None,
+              help='First event ID to scan (default: resume from the stored cursor)')
+@click.option('--end', 'end_id', type=int, default=None,
+              help='Last event ID to scan (default: stop after --max-misses empty IDs in a row)')
+@click.option('--limit', type=int, default=None, help='Max pages to fetch this run')
+@click.option('--max-misses', type=int, default=200, show_default=True,
+              help='Stop after this many consecutive IDs with no event')
+@click.option('--delay', type=float, default=None,
+              help='Seconds between requests (default: REGATTANETWORK_DELAY or 2)')
+@click.option('--no-recheck', is_flag=True, help='Skip re-checking recent events first')
+def scrape_regattanetwork(start_id, end_id, limit, max_misses, delay, no_recheck):
+    """Scrape regattanetwork.com results by event ID into regattas/results"""
+    import logging
+    from regattanetwork_scraper import PoliteClient, RegattaNetworkScraper
+    logging.getLogger('regattanetwork_scraper').setLevel(logging.INFO)
+    scraper = RegattaNetworkScraper(client=PoliteClient(delay=delay))
+    stats = scraper.run(start_id=start_id, end_id=end_id, limit=limit,
+                        max_misses=max_misses, recheck=not no_recheck)
+    print(f"Regatta Network scrape done. Next ID: {scraper.get_cursor()}. Stats: {stats}")
+
+
 @app.cli.command('import-regatta-ids')
 @click.argument('path', type=click.Path(exists=True, dir_okay=False))
 @click.option('--source', default='sitemap', help="Where the IDs came from (default: sitemap)")
