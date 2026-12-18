@@ -442,8 +442,10 @@ document.getElementById('step3ResultsBtn').addEventListener('click', async funct
     }
 });
 
-// Live scraper log: SSE stream from /admin/logs/stream. The server closes
-// each connection after ~50s; EventSource reconnects with Last-Event-ID.
+// Live scraper log: SSE feed from /admin/logs/stream. The server sends one
+// batch and closes; EventSource reconnects every few seconds (the server's
+// retry: hint) with Last-Event-ID. Those planned closes fire onerror, so only
+// show "reconnecting" when a reconnect hasn't succeeded for a while.
 (function () {
     const liveLog = document.getElementById('liveLog');
     const stateBadge = document.getElementById('logStreamState');
@@ -451,14 +453,21 @@ document.getElementById('step3ResultsBtn').addEventListener('click', async funct
 
     const source = new EventSource('/admin/logs/stream');
 
+    let staleTimer = null;
+
     source.onopen = () => {
+        clearTimeout(staleTimer);
+        staleTimer = null;
         stateBadge.className = 'badge bg-success';
         stateBadge.textContent = 'live';
     };
 
     source.onerror = () => {
-        stateBadge.className = 'badge bg-warning text-dark';
-        stateBadge.textContent = 'reconnecting…';
+        if (staleTimer) return;
+        staleTimer = setTimeout(() => {
+            stateBadge.className = 'badge bg-warning text-dark';
+            stateBadge.textContent = 'reconnecting…';
+        }, 10000);
     };
 
     source.onmessage = (event) => {

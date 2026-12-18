@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, send_file, Response, stream_with_context, abort
+from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, send_file, Response, abort
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from flask_migrate import Migrate
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -18,7 +18,6 @@ import stats as sailing_stats
 import click
 import os
 import json
-import time
 import requests
 from functools import wraps
 from datetime import datetime, timedelta
@@ -145,24 +144,15 @@ def index():
         )
     ).scalar() or 0
 
-    total_regattas = db.session.query(
-        func.count(
-            func.distinct(
-                HSResult.regatta_name
-            )
-        )
-    ).scalar() or 0
-    total_regattas += db.session.query(
-        func.count(
-            func.distinct(
-                CollegeResult.regatta_name
-            )
-        )
-    ).filter(
-        ~CollegeResult.regatta_name.in_(
-            db.session.query(HSResult.regatta_name)
-        )
-    ).scalar() or 0
+    # A regatta is a name on a date: the same event sailed each year (or
+    # each season) is a separate regatta. UNION de-duplicates events that
+    # show up in both the HS and college tables.
+    regatta_events = db.session.query(
+        HSResult.regatta_name, HSResult.regatta_date
+    ).union(
+        db.session.query(CollegeResult.regatta_name, CollegeResult.regatta_date)
+    ).subquery()
+    total_regattas = db.session.query(func.count()).select_from(regatta_events).scalar() or 0
 
     return render_template('index.html',
                          recent_sailors=recent_sailors,
@@ -397,7 +387,9 @@ def coach_view(sailor_id):
     sailor = Sailor.query.get_or_404(sailor_id)
 
     # Get configurable time range from query params
-    months_back = int(request.args.get('months', 6))  # Default: 6 months
+    # Default 6 months; ignore junk like ?months=abc and clamp to 1..120
+    months_back = request.args.get('months', 6, type=int) or 6
+    months_back = min(max(months_back, 1), 120)
     cutoff_date = datetime.utcnow().date() - timedelta(days=months_back * 30)
 
     # Boat-class filter: only accept classes this sailor has actually raced
@@ -604,15 +596,22 @@ def admin_db_browser():
                            total=total)
 
 
+LOG_STREAM_BATCH = 200
+LOG_STREAM_RETRY_MS = 3000
+
+
 @app.route('/admin/logs/stream')
 @admin_required
 def admin_logs_stream():
     """
-    Server-Sent Events stream of scraper_log_entries rows.
+    Server-Sent Events feed of scraper_log_entries rows, one batch per
+    connection.
 
-    Polls the table server-side and closes after ~50s so a worker thread is
-    never held indefinitely; EventSource reconnects automatically and resumes
-    from Last-Event-ID.
+    Each request sends whatever is new since Last-Event-ID and closes right
+    away, with a `retry:` hint so EventSource reconnects a few seconds later.
+    Holding the connection open (the old 50s loop) tied up one of gunicorn's
+    few threads per open admin tab; this way a tab costs one quick request
+    every few seconds instead.
     """
     last_id_raw = request.headers.get('Last-Event-ID') or request.args.get('after')
     try:
@@ -620,44 +619,37 @@ def admin_logs_stream():
     except (TypeError, ValueError):
         last_id = None
 
-    def generate(last_id):
-        if last_id is None:
-            # Fresh connection: start 50 lines back so the panel shows
-            # recent history instead of only lines from now on.
-            max_id = db.session.query(func.max(ScraperLogEntry.id)).scalar() or 0
-            last_id = max(0, max_id - 50)
+    if last_id is None:
+        # Fresh connection: start 50 lines back so the panel shows
+        # recent history instead of only lines from now on.
+        max_id = db.session.query(func.max(ScraperLogEntry.id)).scalar() or 0
+        last_id = max(0, max_id - 50)
 
-        deadline = time.monotonic() + 50
-        while time.monotonic() < deadline:
-            entries = (ScraperLogEntry.query
-                       .filter(ScraperLogEntry.id > last_id)
-                       .order_by(ScraperLogEntry.id)
-                       .limit(200)
-                       .all())
-            # End the read transaction so the next poll sees new commits
-            # and no idle transaction sits open on Neon between polls.
-            db.session.rollback()
+    entries = (ScraperLogEntry.query
+               .filter(ScraperLogEntry.id > last_id)
+               .order_by(ScraperLogEntry.id)
+               .limit(LOG_STREAM_BATCH)
+               .all())
 
-            for entry in entries:
-                last_id = entry.id
-                payload = json.dumps({
-                    'ts': entry.created_at.isoformat() + 'Z' if entry.created_at else None,
-                    'level': entry.level,
-                    'message': entry.message,
-                    'step': entry.step,
-                    'section': entry.section,
-                    'season': entry.season,
-                    'source': entry.source,
-                })
-                yield f"id: {entry.id}\ndata: {payload}\n\n"
-
-            if not entries:
-                yield ": keepalive\n\n"
-
-            time.sleep(2)
+    # A full batch means more is waiting, so come back sooner.
+    retry_ms = 500 if len(entries) == LOG_STREAM_BATCH else LOG_STREAM_RETRY_MS
+    chunks = [f"retry: {retry_ms}\n\n"]
+    for entry in entries:
+        payload = json.dumps({
+            'ts': entry.created_at.isoformat() + 'Z' if entry.created_at else None,
+            'level': entry.level,
+            'message': entry.message,
+            'step': entry.step,
+            'section': entry.section,
+            'season': entry.season,
+            'source': entry.source,
+        })
+        chunks.append(f"id: {entry.id}\ndata: {payload}\n\n")
+    if not entries:
+        chunks.append(": keepalive\n\n")
 
     return Response(
-        stream_with_context(generate(last_id)),
+        ''.join(chunks),
         mimetype='text/event-stream',
         headers={
             'Cache-Control': 'no-cache',

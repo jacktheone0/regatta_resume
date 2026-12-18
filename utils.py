@@ -530,15 +530,16 @@ def format_placement(placement):
         placement: int (e.g., 1, 2, 3, 21)
 
     Returns:
-        str: Formatted placement (e.g., "1st", "2nd", "3rd", "21st")
+        str: Formatted placement (e.g., "1st", "2nd", "3rd", "11th", "21st", "111th")
     """
     if placement is None:
         return "N/A"
 
-    suffix = {1: 'st', 2: 'nd', 3: 'rd'}.get(
-        placement if placement < 20 else placement % 10,
-        'th'
-    )
+    # 11th, 12th, 13th (and 111th, 212th, ...) break the last-digit rule
+    if placement % 100 in (11, 12, 13):
+        suffix = 'th'
+    else:
+        suffix = {1: 'st', 2: 'nd', 3: 'rd'}.get(placement % 10, 'th')
 
     return f"{placement}{suffix}"
 
