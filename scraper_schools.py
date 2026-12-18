@@ -235,6 +235,32 @@ def store_sailors_in_db(rosters_df: pd.DataFrame, source_type: str):
     logger.info(f"✓ Stored {sailors_added} new sailors, updated {sailors_updated} existing sailors")
 
 
+def _same_regatta_link(a, b):
+    return a.rstrip('/').lower() == b.rstrip('/').lower()
+
+
+def _find_stored_result(candidates, regatta_link, regatta_date):
+    """
+    Of one sailor's stored rows with this regatta name, the one for the same
+    edition of the event, or None when this edition is not stored yet.
+
+    The link (/f26/<slug>/) carries the season and is compared first; rows
+    without one fall back to the date. A stored row with neither is a legacy
+    row from before the scraper captured them, and is taken as this event so
+    it gets backfilled instead of duplicated.
+    """
+    for existing in candidates:
+        if existing.regatta_link and regatta_link:
+            if _same_regatta_link(existing.regatta_link, regatta_link):
+                return existing
+        elif existing.regatta_date and regatta_date:
+            if existing.regatta_date == regatta_date:
+                return existing
+        else:
+            return existing
+    return None
+
+
 def store_results_in_db(results_df: pd.DataFrame, source_type: str):
     """Store results from DataFrame into database - optimized with batching"""
     results_added = 0
@@ -284,13 +310,15 @@ def store_results_in_db(results_df: pd.DataFrame, source_type: str):
 
     # Pre-load existing results to avoid repeated queries
     sailor_ids = [s.id for s in all_sailors]
-    if source_type == 'hs':
-        existing_results = HSResult.query.filter(HSResult.sailor_name_id.in_(sailor_ids)).all()
-        existing_lookup = {(r.sailor_name_id, r.regatta_name): r for r in existing_results}
-    else:
-        existing_results = CollegeResult.query.filter(CollegeResult.sailor_name_id.in_(sailor_ids)).all()
-        existing_lookup = {(r.sailor_name_id, r.regatta_name): r for r in existing_results}
-    logger.info(f"✓ Pre-loaded {len(existing_lookup)} existing results")
+    # A regatta name alone does not identify an event -- the same name comes
+    # back every season -- so each (sailor, name) holds a list, and
+    # _find_stored_result picks the row for the same edition
+    model_cls = HSResult if source_type == 'hs' else CollegeResult
+    existing_results = model_cls.query.filter(model_cls.sailor_name_id.in_(sailor_ids)).all()
+    existing_lookup = {}
+    for r in existing_results:
+        existing_lookup.setdefault((r.sailor_name_id, r.regatta_name), []).append(r)
+    logger.info(f"✓ Pre-loaded {len(existing_results)} existing results")
 
     for idx, row in results_df.iterrows():
         sailor_name = row['Sailor_Name']
@@ -346,10 +374,11 @@ def store_results_in_db(results_df: pd.DataFrame, source_type: str):
                          (source_type == 'college' and row.get('Source') == 'College')
 
         if matches_source:
-            if result_key in existing_lookup:
+            existing = _find_stored_result(existing_lookup.get(result_key, []),
+                                           regatta_link, regatta_date)
+            if existing is not None:
                 # Backfill date/position/division on rows stored before the
                 # scraper captured them
-                existing = existing_lookup[result_key]
                 updated = False
                 if existing.regatta_date is None and regatta_date:
                     existing.regatta_date = regatta_date
@@ -366,10 +395,10 @@ def store_results_in_db(results_df: pd.DataFrame, source_type: str):
                 if updated:
                     results_updated += 1
             else:
-                model_cls = HSResult if source_type == 'hs' else CollegeResult
                 result = model_cls(**result_data)
                 db.session.add(result)
-                existing_lookup[result_key] = result  # Add to lookup to prevent duplicates in same batch
+                # Add to lookup to prevent duplicates in same batch
+                existing_lookup.setdefault(result_key, []).append(result)
                 results_added += 1
 
         # Commit in batches and give Neon a rest

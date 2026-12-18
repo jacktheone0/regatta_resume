@@ -158,6 +158,46 @@ def test_rescraping_adds_no_duplicates(five_college_sailors, monkeypatch):
     assert CollegeResult.query.count() == 5
 
 
+def edition(season, date_text, place, name='Sailor 0'):
+    import pandas as pd
+    return pd.DataFrame([{
+        'Sailor_Name': name, 'Regatta': 'Fall Championship', 'Result': f'{place}/12',
+        'Place': place, 'Total': 12, 'Position': 'Skipper', 'Division': 'A Div',
+        'Source': 'College', 'Date': date_text, 'Regatta_Season': season,
+        'Regatta_Link': f'https://example.test/{season}/fall-championship/',
+    }])
+
+
+def test_the_same_regatta_name_in_two_seasons_is_two_results(five_college_sailors):
+    import pandas as pd
+    from models import CollegeResult
+    both = pd.concat([edition('f25', 'Oct 11', 3), edition('f26', 'Oct 10', 7)], ignore_index=True)
+    assert scraper_schools.store_results_in_db(both, 'college') == (2, 0)
+    rows = CollegeResult.query.order_by(CollegeResult.regatta_date).all()
+    assert [(r.regatta_date, r.place) for r in rows] == [
+        (date(2025, 10, 11), '3/12'), (date(2026, 10, 10), '7/12')]
+
+    # Stored in an earlier run, the older edition must not swallow the new one either
+    scraper_schools.store_results_in_db(edition('f24', 'Oct 12', 5), 'college')
+    assert CollegeResult.query.count() == 3
+
+    # ... and reading all of them again adds nothing
+    scraper_schools.store_results_in_db(both, 'college')
+    assert CollegeResult.query.count() == 3
+
+
+def test_a_legacy_row_without_link_or_date_is_backfilled_not_duplicated(five_college_sailors, db):
+    from models import CollegeResult, SailorName
+    sailor = SailorName.query.filter_by(name_normalized='sailor 0').one()
+    db.session.add(CollegeResult(sailor_name_id=sailor.id, regatta_name='Fall Championship',
+                                 place='7/12', place_numeric=7, total_boats=12))
+    db.session.commit()
+    assert scraper_schools.store_results_in_db(edition('f26', 'Oct 10', 7), 'college') == (0, 1)
+    row = CollegeResult.query.one()
+    assert row.regatta_date == date(2026, 10, 10)
+    assert row.regatta_link.endswith('/f26/fall-championship/')
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------

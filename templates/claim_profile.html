@@ -56,7 +56,8 @@
                 </div>
                 <form method="POST"
                       action="{{ url_for('release_claim', claim_id=claim.id) }}"
-                      onsubmit="return confirm('Release {{ claim.profile_name }}? It becomes claimable by someone else.');">
+                      data-confirm="Release {{ claim.profile_name }}? It becomes claimable by someone else."
+                      onsubmit="return confirm(this.dataset.confirm);">
                     {{ form.csrf_token }}
                     <button type="submit" class="btn btn-sm btn-outline-danger">
                         Not me

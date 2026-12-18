@@ -64,7 +64,8 @@
                             <form method="POST"
                                   action="{{ url_for('manual_result_delete', result_id=r.id) }}"
                                   class="d-inline"
-                                  onsubmit="return confirm('Delete {{ r.regatta_name }}?');">
+                                  data-confirm="Delete {{ r.regatta_name }}?"
+                                  onsubmit="return confirm(this.dataset.confirm);">
                                 <button type="submit" class="btn btn-sm btn-outline-danger">
                                     Delete
                                 </button>
