@@ -343,6 +343,7 @@ function submitPreview() {
         input.value = value;
         form.appendChild(input);
     };
+    add('csrf_token', csrfToken());
     add('title', data.title);
     add('custom_bio', data.custom_bio);
     add('template_style', data.template_style);
@@ -374,7 +375,7 @@ document.getElementById('previewSort').addEventListener('change', e => {
 async function postResume() {
     const response = await fetch('/api/resume-link/create', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken()},
         body: JSON.stringify(payload())
     });
     return {ok: response.ok, body: await response.json()};

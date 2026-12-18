@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, send_file, Response, stream_with_context, abort
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from flask_migrate import Migrate
+from flask_wtf.csrf import CSRFProtect
 from apscheduler.schedulers.background import BackgroundScheduler
 from config import config
 from models import (db, User, Sailor, Regatta, Result, ResumeLink, SailorName,
@@ -13,11 +14,15 @@ from utils import (generate_pdf, calculate_stats, get_performance_trends,
                    parse_result_key, resume_context, clean_resume_style,
                    clean_resume_sort, RESUME_STYLES, RESUME_SORTS,
                    KIND_CLUBSPOT, KIND_HS, KIND_COLLEGE, KIND_MANUAL)
-from mailer import send_verification_email, send_claim_notification
+from ratelimit import SlidingWindowLimiter, client_ip
+from mailer import (send_verification_email, send_claim_notification,
+                    notify_admins_of_claim)
 import stats as sailing_stats
 import click
+import io
 import os
 import json
+import threading
 import time
 import requests
 from functools import wraps
@@ -38,6 +43,17 @@ app.logger.info(f"Starting RegattaResume in {env} mode with {db_type} database")
 # Initialize extensions
 db.init_app(app)
 migrate = Migrate(app, db)
+# Every POST/PUT/PATCH/DELETE needs a CSRF token: form posts carry it as a
+# hidden field, fetch() calls as the X-CSRFToken header (see base.html). Before
+# this only views that called form.validate_on_submit() checked it, which left
+# release-claim, delete-result, admin revoke and resend-verification open.
+csrf = CSRFProtect(app)
+
+# PDF export guards (see api_resume_pdf)
+pdf_rate_limiter = SlidingWindowLimiter(app.config['PDF_RATE_LIMIT'],
+                                        app.config['PDF_RATE_WINDOW_SECONDS'])
+pdf_render_slots = threading.BoundedSemaphore(app.config['PDF_MAX_CONCURRENT'])
+
 login_manager = LoginManager(app)
 login_manager.login_view = 'login'
 login_manager.login_message = 'Please log in to access this page.'
@@ -76,7 +92,11 @@ def require_claim_or_redirect():
     otherwise None.
     """
     if not current_user.has_claim:
-        flash('Claim your sailor profile first to build a resume.', 'info')
+        if any(c.status == 'pending' for c in current_user.claims):
+            flash('Your claim is waiting for review. You can build a resume '
+                  'once it is approved.', 'info')
+        else:
+            flash('Claim your sailor profile first to build a resume.', 'info')
         return redirect(url_for('claim_profile'))
     return None
 
@@ -265,20 +285,20 @@ def sailor_profile(sailor_id):
     # Check if current user owns this profile
     is_owner = current_user.is_authenticated and current_user.owns(CLAIM_CLUBSPOT, sailor_id)
 
-    # Also check for HS/College results by matching sailor name
-    sailor_name_match = SailorName.query.filter_by(
-        name_normalized=sailor.name_normalized
-    ).first()
+    # HS/College results join the page only through a claim: the owner of
+    # this profile has claimed those names too. A bare name match merged
+    # different sailors who happen to share a name.
+    name_ids = sailing_stats.linked_sailor_name_ids(sailor)
 
     hs_results = []
     college_results = []
-    if sailor_name_match:
-        hs_results = HSResult.query.filter_by(
-            sailor_name_id=sailor_name_match.id
+    if name_ids:
+        hs_results = HSResult.query.filter(
+            HSResult.sailor_name_id.in_(name_ids)
         ).order_by(desc(HSResult.regatta_date)).all()
 
-        college_results = CollegeResult.query.filter_by(
-            sailor_name_id=sailor_name_match.id
+        college_results = CollegeResult.query.filter(
+            CollegeResult.sailor_name_id.in_(name_ids)
         ).order_by(desc(CollegeResult.regatta_date)).all()
 
     return render_template('sailor_profile.html',
@@ -431,7 +451,7 @@ def coach_view(sailor_id):
     historical_results = historical_query.order_by(desc(Regatta.start_date)).all()
 
     # Performance trends and breakdowns on standardized finish (per 100 boats),
-    # across ClubSpot plus HS/College results under the same name
+    # across ClubSpot plus HS/College results the same person has claimed
     entries = sailing_stats.entries_for_sailor(sailor)
     trends = sailing_stats.trends(entries, months_back=months_back, boat_type=boat_filter)
     fleet_stats = sailing_stats.breakdown(entries, 'boat_type')
@@ -777,15 +797,31 @@ def api_resume_pdf(token):
 
     resume_link = ResumeLink.query.filter_by(token=token).first_or_404()
 
-    # Generate PDF
-    pdf_path = generate_pdf(resume_link, sort=request.args.get('sort'))
+    # WeasyPrint takes seconds of CPU and a lot of memory per render, and this
+    # URL is public, so cap both the rate per caller and renders in flight.
+    retry_after = pdf_rate_limiter.hit(
+        client_ip(request, app.config['TRUSTED_PROXY_HOPS']))
+    if retry_after:
+        response = jsonify({'error': 'Too many PDF downloads. Try again shortly.'})
+        response.headers['Retry-After'] = str(retry_after)
+        return response, 429
+
+    if not pdf_render_slots.acquire(timeout=app.config['PDF_RENDER_WAIT_SECONDS']):
+        response = jsonify({'error': 'PDF export is busy. Try again in a moment.'})
+        response.headers['Retry-After'] = '5'
+        return response, 503
+    try:
+        pdf_bytes = generate_pdf(resume_link, sort=request.args.get('sort'))
+    finally:
+        pdf_render_slots.release()
 
     # resume_link.sailor is now nullable (HS/college-only sailors have no
     # ClubSpot row), so the filename comes from the resolved display name.
     safe_name = resume_display_name(resume_link).replace(' ', '_')
 
     return send_file(
-        pdf_path,
+        io.BytesIO(pdf_bytes),
+        mimetype='application/pdf',
         as_attachment=True,
         download_name=f"{safe_name}_sailing_resume.pdf"
     )
@@ -1104,7 +1140,9 @@ def claim_profile():
                          sailor_names=sailor_names,
                          suggested_sailors=suggested_sailors,
                          suggested_names=suggested_names,
-                         claims=current_user.approved_claims)
+                         claims=current_user.approved_claims,
+                         pending_claims=[c for c in current_user.claims
+                                         if c.status == 'pending'])
 
 
 def _handle_claim(form):
@@ -1129,37 +1167,64 @@ def _handle_claim(form):
 
     claim = ProfileClaim(
         user_id=current_user.id,
-        status='approved',
-        is_primary=is_first,
+        status='pending',
+        is_primary=False,
         evidence=evidence,
-        decided_at=datetime.utcnow()
     )
     if kind == CLAIM_CLUBSPOT:
         claim.sailor_id = target.id
     else:
         claim.sailor_name_id = target.id
-        # Keep the legacy columns in step with the new claim table.
-        target.user_id = current_user.id
-        target.claimed_at = datetime.utcnow()
 
+    # Held while pending, so two people cannot both queue a claim on the same
+    # profile. Rejecting or releasing the claim frees it again.
     target.is_claimed = True
+
+    db.session.add(claim)
+    db.session.flush()
+
+    if not app.config['REQUIRE_CLAIM_APPROVAL']:
+        _approve_claim(claim, decided_by=None)
+
+    db.session.commit()
+
+    if claim.status == 'approved':
+        send_claim_notification(current_user, claim)
+        flash(f'Claimed {target.name}. Add any missing results, then build your '
+              f'resume.', 'success')
+    else:
+        notify_admins_of_claim(claim)
+        flash(f'Thanks. Your claim on {target.name} is waiting for review; its '
+              f'results join your resume once it is approved.', 'info')
+    return redirect(url_for('claim_profile'))
+
+
+def _approve_claim(claim, decided_by):
+    """
+    Make a pending claim count. Caller commits.
+
+    Only an approved claim puts results on a resume (User.approved_claims), so
+    this is the one place the legacy mirror columns and the primary flag are set.
+    """
+    user = claim.user
+    claim.status = 'approved'
+    claim.decided_at = datetime.utcnow()
+    claim.decided_by_user_id = decided_by.id if decided_by else None
+    claim.is_primary = not any(c.is_primary for c in user.approved_claims
+                               if c.id != claim.id)
+
+    if claim.sailor_name:
+        # Keep the legacy columns in step with the new claim table.
+        claim.sailor_name.user_id = user.id
+        claim.sailor_name.claimed_at = claim.decided_at
 
     # Mirror into the deprecated single-profile FK so a rollback to the
     # pre-008 code still finds the claim. Migration 011 removes this.
-    if kind == CLAIM_CLUBSPOT and current_user.sailor_id is None:
-        current_user.sailor_id = target.id
+    if claim.sailor_id and user.sailor_id is None:
+        user.sailor_id = claim.sailor_id
 
-    if not current_user.full_name:
-        current_user.full_name = target.name
-
-    db.session.add(claim)
-    db.session.commit()
-
-    send_claim_notification(current_user, claim)
-
-    flash(f'Claimed {target.name}. Add any missing results, then build your '
-          f'resume.', 'success')
-    return redirect(url_for('claim_profile'))
+    if not user.full_name:
+        user.full_name = claim.profile_name
 
 
 @app.route('/claim-profile/<int:claim_id>/release', methods=['POST'])
@@ -1433,16 +1498,42 @@ def _apply_manual_result(form, row):
 @admin_required
 def admin_claims():
     """Review claims and release wrong ones."""
-    claims = ProfileClaim.query.order_by(desc(ProfileClaim.requested_at)).limit(200).all()
+    # Pending first: those are the ones waiting on someone.
+    claims = ProfileClaim.query.order_by(
+        (ProfileClaim.status == 'pending').desc(),
+        desc(ProfileClaim.requested_at)
+    ).limit(200).all()
     return render_template('admin_claims.html', claims=claims)
+
+
+@app.route('/admin/claims/<int:claim_id>/approve', methods=['POST'])
+@admin_required
+def admin_approve_claim(claim_id):
+    """Approve a pending claim, so its results can go on the owner's resume."""
+    claim = ProfileClaim.query.get_or_404(claim_id)
+    if claim.status != 'pending':
+        flash(f'The claim on {claim.profile_name} is already {claim.status}.', 'info')
+        return redirect(url_for('admin_claims'))
+
+    _approve_claim(claim, decided_by=current_user)
+    db.session.commit()
+    send_claim_notification(claim.user, claim)
+
+    flash(f'Approved the claim on {claim.profile_name}.', 'success')
+    return redirect(url_for('admin_claims'))
 
 
 @app.route('/admin/claims/<int:claim_id>/revoke', methods=['POST'])
 @admin_required
 def admin_revoke_claim(claim_id):
-    """Unclaim a profile on a sailor's behalf (the dispute path)."""
+    """
+    Unclaim a profile on a sailor's behalf (the dispute path), or reject a
+    pending claim. Either way the profile is freed for someone else.
+    """
     claim = ProfileClaim.query.get_or_404(claim_id)
     name = claim.profile_name
+    was_pending = claim.status == 'pending'
+    was_primary = claim.is_primary
 
     if claim.sailor:
         claim.sailor.is_claimed = False
@@ -1456,9 +1547,17 @@ def admin_revoke_claim(claim_id):
         owner.sailor_id = None
 
     db.session.delete(claim)
+    db.session.flush()
+
+    # As in release_claim: keep a canonical name on the owner's resume.
+    if was_primary and owner:
+        remaining = [c for c in owner.approved_claims if c.id != claim_id]
+        if remaining and not any(c.is_primary for c in remaining):
+            remaining[0].is_primary = True
+
     db.session.commit()
 
-    flash(f'Revoked the claim on {name}.', 'info')
+    flash(f'{"Rejected" if was_pending else "Revoked"} the claim on {name}.', 'info')
     return redirect(url_for('admin_claims'))
 
 

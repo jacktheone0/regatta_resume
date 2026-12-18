@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import desc
 
-from models import db, Regatta, Result, SailorName, HSResult, CollegeResult
+from models import db, Regatta, Result, HSResult, CollegeResult
 
 
 def min_fleet():
@@ -91,12 +91,26 @@ def school_entries(sailor_name_id):
             + _school_entries(CollegeResult, 'college', sailor_name_id))
 
 
+def linked_sailor_name_ids(sailor):
+    """
+    HS/College SailorName ids that belong to the same person as a ClubSpot
+    sailor.
+
+    Only an approved claim links them: the account that claimed this ClubSpot
+    profile also claimed those names. Matching on the normalized name alone
+    merged every pair of sailors who share a name.
+    """
+    claim = getattr(sailor, 'claim', None)
+    if claim is None or claim.status != 'approved' or claim.user is None:
+        return []
+    return [n.id for n in claim.user.claimed_names]
+
+
 def entries_for_sailor(sailor):
-    """ClubSpot results plus HS/College results for the same normalized name"""
+    """ClubSpot results plus HS/College results the same person has claimed"""
     entries = clubspot_entries(sailor.id)
-    match = SailorName.query.filter_by(name_normalized=sailor.name_normalized).first()
-    if match:
-        entries += school_entries(match.id)
+    for name_id in linked_sailor_name_ids(sailor):
+        entries += school_entries(name_id)
     return entries
 
 

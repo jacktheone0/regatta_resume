@@ -32,6 +32,19 @@ class Config:
     SESSION_COOKIE_SECURE = False  # Set to True in production with HTTPS
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
+    # Flask-Login's remember-me cookie is separate from the session cookie and
+    # outlives it, so it needs the same flags.
+    REMEMBER_COOKIE_SECURE = False
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = 'Lax'
+
+    # CSRF tokens last the browser session rather than Flask-WTF's default
+    # hour, so a page left open does not fail its next form post.
+    WTF_CSRF_TIME_LIMIT = None
+
+    # Number of proxies in front of the app that append to X-Forwarded-For
+    # (Render: 1). Used to find the caller's address for rate limits.
+    TRUSTED_PROXY_HOPS = int(os.environ.get('TRUSTED_PROXY_HOPS', 1))
 
     # Scraper settings
     SCRAPER_ENABLED = os.environ.get('SCRAPER_ENABLED', 'true').lower() == 'true'
@@ -42,6 +55,12 @@ class Config:
     # Feature flags
     ENABLE_REGISTRATION = os.environ.get('ENABLE_REGISTRATION', 'true').lower() == 'true'
     ENABLE_PDF_EXPORT = os.environ.get('ENABLE_PDF_EXPORT', 'true').lower() == 'true'
+    # PDF export is public and WeasyPrint is heavy: per-caller rate, and how
+    # many renders may run at once (others wait, then get a 503).
+    PDF_RATE_LIMIT = int(os.environ.get('PDF_RATE_LIMIT', 10))
+    PDF_RATE_WINDOW_SECONDS = int(os.environ.get('PDF_RATE_WINDOW_SECONDS', 600))
+    PDF_MAX_CONCURRENT = int(os.environ.get('PDF_MAX_CONCURRENT', 1))
+    PDF_RENDER_WAIT_SECONDS = int(os.environ.get('PDF_RENDER_WAIT_SECONDS', 15))
 
     # Email (profile-claim verification). Off by default so local dev needs no
     # SMTP server: with ENABLE_EMAIL false, verification links are written to
@@ -58,6 +77,10 @@ class Config:
     # itself stays immediate -- this gates only the public artifact.
     REQUIRE_VERIFIED_EMAIL_TO_PUBLISH = os.environ.get(
         'REQUIRE_VERIFIED_EMAIL_TO_PUBLISH', 'true').lower() == 'true'
+    # New profile claims wait for an admin at /admin/claims before their
+    # results can go on a resume. The profile is held while the claim waits.
+    REQUIRE_CLAIM_APPROVAL = os.environ.get(
+        'REQUIRE_CLAIM_APPROVAL', 'true').lower() == 'true'
     EMAIL_VERIFY_TOKEN_MAX_AGE_HOURS = int(
         os.environ.get('EMAIL_VERIFY_TOKEN_MAX_AGE_HOURS', 48))
 
@@ -85,6 +108,7 @@ class ProductionConfig(Config):
     """Production configuration"""
     DEBUG = False
     SESSION_COOKIE_SECURE = True
+    REMEMBER_COOKIE_SECURE = True
 
 config = {
     'development': DevelopmentConfig,
