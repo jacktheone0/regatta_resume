@@ -22,7 +22,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from models import db, ClubspotRegattaCheck, Regatta, Result, ScraperState
-from clubspot_common import (ParseClient, RateLimitExhausted, fetch_window,
+from clubspot_common import (ParseClient, RateLimitExhausted, fetch_window, read_before_final,
                              iter_quarters_desc, measure_filters, parse_parse_date,
                              regatta_status, sitemap_regatta_ids)
 
@@ -414,8 +414,10 @@ def select_due(now=None, recheck_window_days=30, recheck_interval_days=2,
             due.append(check)
             continue
         if has_results:
-            # Read while the regatta was still running: standings were provisional
-            if ended and check.last_checked_at.date() < ended and check.last_checked_at <= due_before:
+            # Read while the regatta was still running -- its last day
+            # included, which for a one-day regatta is the only day:
+            # standings were provisional
+            if read_before_final(check.last_checked_at, ended) and check.last_checked_at <= due_before:
                 refresh += 1
                 due.append(check)
             continue

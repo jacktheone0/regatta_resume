@@ -112,3 +112,34 @@ def test_result_without_name_is_ignored(db, scraper):
     regatta = make_regatta(scraper)
     scraper._save_result(dict(person('x'), sailor_name=''), regatta)
     assert Result.query.count() == 0
+
+
+def test_first_read_after_the_end_replaces_provisional_standings(db, scraper):
+    """Standings stored mid-series are corrected by the visit that finds it final"""
+    end = date.today() - timedelta(days=1)
+    regatta = make_regatta(scraper, status='in_progress', end=end)
+    scraper._save_result(person('Jane Doe', place=5, fleet=10), regatta)
+
+    # The series has ended; the next visit sees it as final
+    regatta = make_regatta(scraper, status='final', end=end)
+    assert regatta.status == 'final'
+    scraper._save_result(person('Jane Doe', place=2, fleet=12), regatta)
+
+    row = Result.query.one()
+    assert row.placement == 2 and row.fleet_size == 12
+
+    # Read as final once, the finish is settled: later visits leave it alone
+    regatta = make_regatta(scraper, status='final', end=end)
+    scraper._save_result(person('Jane Doe', place=9, fleet=12), regatta)
+    assert Result.query.one().placement == 2
+
+
+def test_results_read_on_the_last_day_are_replaced_by_the_next_read(db, scraper):
+    """A one-day regatta is 'final' on its only day, but that read is provisional"""
+    today = date.today()
+    regatta = make_regatta(scraper, status='final', start=today, end=today)
+    scraper._save_result(person('Jane Doe', place=4), regatta)
+
+    regatta = make_regatta(scraper, status='final', start=today, end=today)
+    scraper._save_result(person('Jane Doe', place=1), regatta)
+    assert Result.query.one().placement == 1

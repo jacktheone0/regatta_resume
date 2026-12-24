@@ -22,6 +22,7 @@ import requests
 from functools import wraps
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
 from sqlalchemy import desc, func, text, or_
 
 # Initialize Flask app
@@ -932,6 +933,22 @@ def api_scrape_results():
 # AUTHENTICATION ROUTES
 # ============================================================================
 
+def is_safe_redirect_target(target):
+    """
+    True only for a path on this site. ?next= comes from the URL, so anything
+    that could leave the site -- a full URL, //host, /\\host (browsers read a
+    backslash as a slash), or control characters browsers strip -- is refused.
+    """
+    if not target or not target.startswith('/'):
+        return False
+    if target.startswith('//') or '\\' in target:
+        return False
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in target):
+        return False
+    parsed = urlsplit(target)
+    return not parsed.scheme and not parsed.netloc
+
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     """Login page"""
@@ -948,6 +965,8 @@ def login():
             db.session.commit()
 
             next_page = request.args.get('next')
+            if not is_safe_redirect_target(next_page):
+                next_page = None
             return redirect(next_page or url_for('index'))
 
         flash('Invalid email or password.', 'error')

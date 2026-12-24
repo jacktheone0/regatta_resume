@@ -79,3 +79,19 @@ def test_ordering_newest_first_and_undated_last(db):
     assert ids == ['newer', 'older', 'undated']
     ids, _ = due_ids(limit=1)
     assert ids == ['newer']
+
+
+def test_final_with_results_read_on_its_last_day_is_refreshed(db):
+    """Same-day reads are provisional too; a one-day regatta has no earlier day"""
+    day = TODAY - timedelta(days=5)
+    row(db, 'one-day', day, day, checked=datetime.combine(day, datetime.min.time()) + timedelta(hours=15),
+        results=20)
+    row(db, 'one-day-no-end', day, None, checked=datetime.combine(day, datetime.min.time()) + timedelta(hours=15),
+        results=20)
+    row(db, 'last-day', day - timedelta(days=2), day,
+        checked=datetime.combine(day, datetime.min.time()) + timedelta(hours=20), results=20)
+    row(db, 'day-after', day, day,
+        checked=datetime.combine(day + timedelta(days=1), datetime.min.time()), results=20)
+    ids, counts = due_ids()
+    assert sorted(ids) == ['last-day', 'one-day', 'one-day-no-end']
+    assert counts['refresh_final'] == 3
