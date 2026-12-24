@@ -69,12 +69,13 @@ def test_repair_is_a_no_op_on_a_correct_schema(app, db):
     assert (columns(db, 'results'), columns(db, 'regattas'), indexes(db, 'results')) == before
 
 
-def test_chain_has_one_head_and_ends_at_the_repair(app):
+def test_chain_has_one_head_and_includes_the_repair(app):
     from alembic.script import ScriptDirectory
     with app.app_context():
         config = app.extensions['migrate'].migrate.get_config()
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ['013_repair_results_columns']
+    assert len(script.get_heads()) == 1
     chain = [rev.revision for rev in script.walk_revisions()]   # head first
+    assert chain.index('013_repair_results_columns') < chain.index('012_resume_sort_order')
     # Both 008s are in the one line, results-quality applied first
     assert chain.index('008_add_user_identity') < chain.index('008_results_crew_fleet_status')

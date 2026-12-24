@@ -109,6 +109,10 @@ def reparse_all(dry_run=True, requeue_missing=False, regatta_id=None):
     if regatta_id:
         query = query.filter(Regatta.id == regatta_id)
     requeue = []
+    # Regatta Network rows are not ClubSpot table rows; the positional
+    # re-parse below would misread them
+    query = query.filter(db.or_(Regatta.external_id.is_(None),
+                                ~Regatta.external_id.like('regattanetwork:%')))
     for regatta in query.order_by(Regatta.start_date.desc()).all():
         if reparse_regatta(regatta, dry_run, report) and regatta.external_id:
             requeue.append(regatta.external_id)

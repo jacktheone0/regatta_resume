@@ -38,6 +38,29 @@ RegattaResume pulls results data from **scores.hssailing.org** and **scores.coll
 | High School Sailing | scores.hssailing.org | Schools, rosters, regatta results |
 | College Sailing | scores.collegesailing.org | Schools, rosters, regatta results |
 | TheClubSpot | theclubspot.com | Legacy regatta results (weekly scheduled scrape) |
+| Regatta Network | regattanetwork.com | Regatta results by event ID (`flask scrape-regattanetwork`) |
+
+### Regatta Network scraper
+
+`regattanetwork_scraper.py` walks Regatta Network's sequential event IDs and stores
+results in the same `regattas` / `results` tables as ClubSpot (external IDs look like
+`regattanetwork:31872`). Each event is one request to
+`/clubmgmt/applet_regatta_results.php?regatta_id=<id>`, two seconds apart by default,
+with backoff on 429/5xx.
+
+```bash
+flask db upgrade                                    # adds regattanetwork_checks (migration 014)
+flask scrape-regattanetwork --start 31872 --end 31872   # one event, to try it
+flask scrape-regattanetwork --limit 500             # resume from the saved cursor
+```
+
+Without `--start`, a run first re-checks recent events that had no results yet (or are
+still running), then scans upward from the cursor saved in `scraper_state` and stops
+after `--max-misses` (default 200) empty IDs in a row. Finished events that already have
+results are never fetched again. Event IDs run from 1 to roughly 32,100 (December 2026),
+so a full backfill is about 18 hours at the default delay; it can be run in chunks with
+`--limit`, and stopping it (Ctrl-C) loses nothing. Set `REGATTANETWORK_DELAY` or `--delay`
+to change the spacing.
 
 ---
 
@@ -151,6 +174,7 @@ regatta_resume/
 ├── school_scraper.py       # Scrapes school listings from HS/College sites
 ├── roster_scraper.py       # Scrapes season rosters for each school
 ├── scraper_v2.py           # Reference scraper for individual sailor results
+├── regattanetwork_scraper.py # Regatta Network results scraper (by event ID)
 ├── migrations/             # Alembic database migrations
 ├── templates/              # Jinja2 HTML templates
 │   ├── base.html
