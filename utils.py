@@ -245,22 +245,30 @@ def resolve_resume_entries(resume_link):
         if parsed:
             by_kind.setdefault(parsed[0], []).append(parsed[1])
 
+    # Scope scraped results to what the owner still holds an approved claim
+    # on. The ids come from a selection stored when the link was made; a claim
+    # released or revoked since then must take its results off the page.
+    sailor_ids, name_ids = _owned_profile_ids(resume_link)
+
     entries = []
 
-    if by_kind.get(KIND_CLUBSPOT):
+    if by_kind.get(KIND_CLUBSPOT) and sailor_ids:
         rows = db.session.query(Result, Regatta).join(
             Regatta, Result.regatta_id == Regatta.id
-        ).filter(Result.id.in_(by_kind[KIND_CLUBSPOT])).all()
+        ).filter(Result.id.in_(by_kind[KIND_CLUBSPOT]),
+                 Result.sailor_id.in_(sailor_ids)).all()
         entries += [_entry_from_clubspot(r, g) for r, g in rows]
 
-    if by_kind.get(KIND_HS):
+    if by_kind.get(KIND_HS) and name_ids:
         entries += [_entry_from_scored(r, KIND_HS) for r in
-                    HSResult.query.filter(HSResult.id.in_(by_kind[KIND_HS])).all()]
+                    HSResult.query.filter(HSResult.id.in_(by_kind[KIND_HS]),
+                                          HSResult.sailor_name_id.in_(name_ids)).all()]
 
-    if by_kind.get(KIND_COLLEGE):
+    if by_kind.get(KIND_COLLEGE) and name_ids:
         entries += [_entry_from_scored(r, KIND_COLLEGE) for r in
                     CollegeResult.query.filter(
-                        CollegeResult.id.in_(by_kind[KIND_COLLEGE])).all()]
+                        CollegeResult.id.in_(by_kind[KIND_COLLEGE]),
+                        CollegeResult.sailor_name_id.in_(name_ids)).all()]
 
     if by_kind.get(KIND_MANUAL):
         # Scope manual results to the resume's owner: these ids come from a
@@ -272,6 +280,25 @@ def resolve_resume_entries(resume_link):
         entries += [_entry_from_manual(r) for r in query.all()]
 
     return _sort_entries(entries)
+
+
+def _owned_profile_ids(resume_link):
+    """
+    (ClubSpot sailor ids, SailorName ids) whose results a resume may show.
+
+    For an owned link that is the owner's approved claims, read fresh on every
+    render. A legacy link with no owner keeps showing the one ClubSpot sailor
+    it was created for.
+    """
+    if resume_link.user_id:
+        owner = resume_link.user
+        if owner is None:
+            return [], []
+        return ([s.id for s in owner.claimed_sailors],
+                [n.id for n in owner.claimed_names])
+    if resume_link.sailor_id:
+        return [resume_link.sailor_id], []
+    return [], []
 
 
 def _default_entries(resume_link):
@@ -502,24 +529,19 @@ def generate_pdf(resume_link, sort=None):
         sort: optional override of the link's saved sort order
 
     Returns:
-        str: Path to generated PDF file
+        bytes: the PDF document
     """
     from flask import render_template, current_app
     from weasyprint import HTML
-    import tempfile
 
     # Same document partial as the web page; only the page chrome differs
     html_content = render_template('resume/pdf.html',
                                    **resume_context(resume_link, sort=sort))
 
-    # Generate PDF
-    pdf_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-
-    HTML(string=html_content, base_url=current_app.config['BASE_URL']).write_pdf(
-        pdf_file.name
-    )
-
-    return pdf_file.name
+    # Rendered in memory: the old NamedTemporaryFile(delete=False) left one
+    # file in /tmp per download, forever.
+    return HTML(string=html_content,
+                base_url=current_app.config['BASE_URL']).write_pdf()
 
 
 def format_placement(placement):

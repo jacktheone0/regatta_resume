@@ -72,13 +72,31 @@ def send_verification_email(user):
 
 
 def send_claim_notification(user, claim):
-    """Tell a sailor their claim went through."""
+    """Tell a sailor their claim was approved."""
     body = (
         f"Hi {user.resume_name},\n\n"
-        f"You've claimed the profile for {claim.profile_name} on RegattaResume.\n\n"
+        f"Your claim on the {claim.profile_name} profile on RegattaResume is approved.\n\n"
         "You can now build a resume from your results, and add any regattas we "
         "missed:\n\n"
         f"{url_for('resume_builder', _external=True)}\n\n"
         "If this wasn't you, reply to this email and we'll undo it.\n"
     )
     return _send(user.email, 'Profile claimed on RegattaResume', body)
+
+
+def notify_admins_of_claim(claim):
+    """Tell every admin a claim is waiting at /admin/claims."""
+    from models import User
+
+    body = (
+        f"{claim.user.resume_name} ({claim.user.email}) has claimed "
+        f"{claim.profile_name}.\n\n"
+        f"Evidence: {claim.evidence or 'none given'}\n\n"
+        "Approve or reject it here:\n\n"
+        f"{url_for('admin_claims', _external=True)}\n"
+    )
+    sent = 0
+    for admin in User.query.filter_by(is_admin=True).all():
+        if _send(admin.email, 'Profile claim waiting for review', body):
+            sent += 1
+    return sent

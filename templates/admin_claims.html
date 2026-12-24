@@ -12,8 +12,9 @@
     </div>
 
     <p class="text-muted">
-        Claims are approved on submission and reversible from here. Revoking one
-        frees the profile for someone else to claim.
+        New claims wait here for approval; until then their results stay off the
+        claimer's resume. Rejecting or revoking a claim frees the profile for
+        someone else to claim.
     </p>
 
     {% if claims %}
@@ -38,6 +39,9 @@
                             <strong>{{ claim.profile_name or '(deleted)' }}</strong>
                             {% if claim.is_primary %}
                                 <span class="badge bg-primary">Primary</span>
+                            {% endif %}
+                            {% if claim.status == 'pending' %}
+                                <span class="badge bg-warning text-dark">Pending</span>
                             {% endif %}
                         </td>
                         <td>
@@ -66,12 +70,23 @@
                         <td class="text-nowrap">
                             <small>{{ claim.requested_at.strftime('%b %d, %Y') if claim.requested_at else '--' }}</small>
                         </td>
-                        <td class="text-end">
-                            <form method="POST"
+                        <td class="text-end text-nowrap">
+                            {% if claim.status == 'pending' %}
+                            <form method="POST" class="d-inline"
+                                  action="{{ url_for('admin_approve_claim', claim_id=claim.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-success">
+                                    Approve
+                                </button>
+                            </form>
+                            {% endif %}
+                            {% set verb = 'Reject' if claim.status == 'pending' else 'Revoke' %}
+                            <form method="POST" class="d-inline"
                                   action="{{ url_for('admin_revoke_claim', claim_id=claim.id) }}"
-                                  onsubmit="return confirm('Revoke the claim on {{ claim.profile_name }}?');">
+                                  onsubmit="return confirm('{{ verb }} the claim on {{ claim.profile_name }}?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-sm btn-outline-danger">
-                                    Revoke
+                                    {{ verb }}
                                 </button>
                             </form>
                         </td>

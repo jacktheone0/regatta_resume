@@ -236,7 +236,8 @@ document.getElementById('runScraperBtn').addEventListener('click', async functio
         const response = await fetch('/api/scraper/run', {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json'
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken()
             }
         });
 
@@ -300,7 +301,8 @@ document.getElementById('stopScraperBtn').addEventListener('click', async functi
         const response = await fetch('/api/scraper/stop', {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json'
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken()
             }
         });
 
@@ -345,7 +347,7 @@ document.getElementById('step1SchoolsBtn').addEventListener('click', async funct
     try {
         const response = await fetch('/api/scraper/scrape-schools', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
             body: JSON.stringify({ source: source })
         });
 
@@ -382,7 +384,7 @@ document.getElementById('step2RostersBtn').addEventListener('click', async funct
     try {
         const response = await fetch('/api/scraper/scrape-rosters', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
             body: JSON.stringify({ season: season, source: source })
         });
 
@@ -419,7 +421,7 @@ document.getElementById('step3ResultsBtn').addEventListener('click', async funct
     try {
         const response = await fetch('/api/scraper/scrape-results', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
             body: JSON.stringify({ season: season, source: source })
         });
 
